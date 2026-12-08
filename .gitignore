@@ -5,6 +5,10 @@ target/
 .idea/
 *.iml
 .vscode/
+# Eclipse metadata, written by jdtls (the Java language server)
+.project
+.classpath
+.settings/
 
 # macOS
 .DS_Store
