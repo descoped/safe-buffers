@@ -307,7 +307,7 @@
                     <version>3.2.0</version>
                 </plugin>
 
-                <!-- source:jar-no-fork, help:evaluate and versions:set, used by CI's snapshot job -->
+                <!-- source:jar-no-fork and help:evaluate, used by CI's snapshot job; versions:set by the release dry run -->
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-source-plugin</artifactId>
