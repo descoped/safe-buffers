@@ -1,6 +1,7 @@
 package io.descoped.safe.test.support.test;
 
 import io.descoped.safe.Secret;
+import io.descoped.safe.SecretBase64;
 import io.descoped.safe.SecretMemory;
 import io.descoped.safe.crypto.Sha256;
 import io.descoped.safe.test.support.HeapDump;
@@ -15,6 +16,8 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 
 /**
  * The subject {@link CanaryHarnessTest} runs in a child JVM: {@code <canary file> <dump file> <mode>}. The guarded
@@ -72,6 +75,22 @@ public final class CanarySubject {
                     }
                     secret.close();
                 }
+                case "base64" -> {
+                    // The canary as Base64 text, made in guarded memory, decoded by SecretBase64 in both alphabets.
+                    boolean same = true;
+                    for (SecretBase64.Alphabet alphabet : SecretBase64.Alphabet.values()) {
+                        try (Secret text = memory.allocate((secret.length() + 2) / 3 * 4,
+                                out -> secret.withSegment(in -> {
+                                    encode(in, out, alphabet);
+                                    return null;
+                                }));
+                             Secret decoded = SecretBase64.decode(memory, text, alphabet)) {
+                            same &= decoded.contentEquals(secret);
+                        }
+                    }
+                    System.out.println("DECODED " + same);
+                    secret.close();
+                }
                 case "guarded-open" -> HeapDump.dump(dump);
                 case "hand-over" -> {
                     int bytes = secret.withBytes(b -> b.length);
@@ -84,6 +103,25 @@ public final class CanarySubject {
         }
         if (!mode.equals("guarded-open")) {
             HeapDump.dump(dump);
+        }
+    }
+
+    /** Base64 of {@code in} into {@code out}, native to native: test code, so a table indexed by a value is fine. */
+    private static void encode(MemorySegment in, MemorySegment out, SecretBase64.Alphabet alphabet) {
+        String table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+                + (alphabet == SecretBase64.Alphabet.STANDARD ? "+/" : "-_");
+        long length = in.byteSize();
+        long at = 0;
+        for (long i = 0; i < length; i += 3) {
+            int b0 = in.get(JAVA_BYTE, i) & 0xFF;
+            int b1 = i + 1 < length ? in.get(JAVA_BYTE, i + 1) & 0xFF : 0;
+            int b2 = i + 2 < length ? in.get(JAVA_BYTE, i + 2) & 0xFF : 0;
+            int bits = b0 << 16 | b1 << 8 | b2;
+            for (int k = 0; k < 4; k++) {
+                boolean pad = k > 1 && i + k - 1 >= length;
+                out.set(JAVA_BYTE, at++,
+                        (byte) (pad ? '=' : table.charAt(bits >>> 18 - 6 * k & 0x3F)));
+            }
         }
     }
 

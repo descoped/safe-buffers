@@ -65,7 +65,7 @@ A secret in an error | Messages say what failed, never a value.
 ## What the canary tests prove
 
 Every public path that handles secret bytes has a canary test: guarded memory written and read, a channel read into
-guarded memory, an open secret, the hand-over copies, SHA-256 and HMAC-SHA256 with the canary as key and message,
+guarded memory, an open secret, the hand-over copies, Base64 decoding, SHA-256 and HMAC-SHA256 with the canary as key and message,
 AES-256-GCM and XAES-256-GCM with the canary as the key and as the plaintext (encrypted and decrypted again; for
 XAES-256-GCM also the values derived from the key, L, K1 and the per-message key, none of which may be in the dump),
 PBKDF2 and Argon2id with the canary as the password, and TLS in both directions. A child JVM gets a random
