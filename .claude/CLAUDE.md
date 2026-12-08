@@ -7,8 +7,9 @@ Guidance for Claude Code in this repository.
 safe-buffers: secrets in guarded native memory, never on the Java heap, and the cryptography and TLS that work on them
 through the system's OpenSSL 3. One Maven reactor, group `io.descoped.safe`, owned by Descoped. Its users are
 [secrets-client](https://github.com/descoped/secrets-client-project), encryption-util and data-collector; the library
-is designed for any user, never for one caller. `README.md` is the short introduction; `docs/` is the user
-documentation. Both must stay true when behaviour changes. The release procedure is `docs/releasing.md`.
+is designed for any user, never for one caller. `README.md` is the short introduction; `docs/` is for the user
+documentation. Both must stay true when behaviour changes. The release procedure is the owner's, kept privately
+outside this repository, as are plans and work notes: the repository holds only what a user or contributor needs.
 
 | Module | JPMS module | Role |
 |---|---|---|
@@ -41,8 +42,8 @@ The code came from secrets-client 3.1.0 (`descoped/secrets-client-project` at `a
   outdated code and configuration is removed, not carried along.
 - **Publishing.** Releases only on the owner's word ("release X.Y.Z" approves every step), to Maven Central, by the
   `Release` workflow; SNAPSHOTs only from CI to maven.descoped.io. Never add `<distributionManagement>`, and no AWS
-  account ID or CodeArtifact endpoint in any public file (POM, workflow, deployed POM, CI log). How:
-  [releasing](../docs/releasing.md).
+  account ID or CodeArtifact endpoint in any public file (POM, workflow, deployed POM, CI log). How: the owner's
+  release procedure.
 - **SonarCloud**: one project, `descoped_safe-buffers`, for the whole reactor, with one JaCoCo report over every
   module (`safe-buffers-coverage`).
 
@@ -84,7 +85,7 @@ just smoke                       # JPMS smoke test: module path and class path, 
 just linux [modules] [tests]     # the tests on Linux in Docker, where memfd_secret is in use
 just checks|wait|review|sonar <pr>  # a pull request's checks, waiting for them, the Claude review, SonarCloud
 just ci-log <run>                # the failing lines of a CI run
-just release-prepare <v> <next>  # release, only on the owner's word: tag v<v>, push (docs/releasing.md step 1)
+just release-prepare <v> <next>  # release, only on the owner's word: tag v<v>, push (step 1)
 just release-rollback            # undo a release-prepare that failed before it pushed
 just release-central <v>         # the Release workflow: sign, upload, the Portal publishes (step 2)
 just central <v> [minutes]       # whether <v> is on Maven Central yet, waiting up to [minutes]

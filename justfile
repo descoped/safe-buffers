@@ -1,7 +1,7 @@
 # safe-buffers development recipes. Run `just` to list them.
 #
 # Everything here builds, tests or reads, except the release recipes, which run only on the owner's word
-# (docs/releasing.md). Other publishing (push, pull request, merge, comment) is not a recipe.
+# (the owner's release procedure). Other publishing (push, pull request, merge, comment) is not a recipe.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set quiet
@@ -82,7 +82,7 @@ _jdk:
     have=$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.specification.version = //p'); \
     [ "$have" = "$want" ] || { echo "JDK $want is needed (.java-version), not '${have:-none}': set JAVA_HOME"; exit 1; }
 
-# ---------------------------------------------------------------- Release (only on the owner's word: docs/releasing.md)
+# ---------------------------------------------------------------- Release (only on the owner's word)
 
 # MAVEN_SKIP_RC: no ~/.mavenrc, so prepare loads no credentials.
 # Step 1: build and test, commit the release, tag v<version>, commit <next>, push. Usage: just release-prepare 0.1.0 0.1.1-SNAPSHOT
@@ -90,7 +90,7 @@ release-prepare version next: _jdk
     MAVEN_SKIP_RC=1 ./mvnw -B release:prepare -DreleaseVersion={{version}} -DdevelopmentVersion={{next}}
     MAVEN_SKIP_RC=1 ./mvnw -B -q release:clean
 
-# Undo a release:prepare that failed before it pushed (docs/releasing.md, "If something goes wrong")
+# Undo a release:prepare that failed before it pushed
 release-rollback: _jdk
     MAVEN_SKIP_RC=1 ./mvnw -B release:rollback
     MAVEN_SKIP_RC=1 ./mvnw -B -q release:clean

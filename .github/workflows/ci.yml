@@ -5,7 +5,7 @@ name: CI
 # consumer smoke test, on Linux x86_64, and on Linux aarch64 once the repository is public (GitHub's arm64 runners are
 # free for public repositories only). Pushes to main, and pull requests from this repository, add coverage and the
 # SonarCloud analysis on x86_64 (not gating; pull requests from forks get no token). CI publishes nothing to Maven
-# Central: the Release workflow does (see docs/releasing.md). After a green build, a push to main, or a run by hand on
+# Central: the Release workflow does. After a green build, a push to main, or a run by hand on
 # a branch, publishes SNAPSHOTs to maven.descoped.io (job snapshot), never a release.
 on:
   push:
