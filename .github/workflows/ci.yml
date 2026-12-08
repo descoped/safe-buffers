@@ -6,8 +6,8 @@ name: CI
 # free for public repositories only), and the tests once more with OpenSSL 3.5 (job openssl). Pushes to main, and pull
 # requests from this repository, add coverage and the
 # SonarCloud analysis on x86_64 (not gating; pull requests from forks get no token). CI publishes nothing to Maven
-# Central: the Release workflow does. After a green build, a push to main, or a run by hand on
-# a branch, publishes SNAPSHOTs to maven.descoped.io (job snapshot), never a release.
+# Central: the Release workflow does. After a green build on main, a push or a run by hand publishes SNAPSHOTs to
+# maven.descoped.io (job snapshot), never a release; other branches and pull requests publish nothing.
 on:
   push:
     branches: [main]
@@ -28,7 +28,7 @@ on:
       - '.github/workflows/claude.yml'
       - '.github/renovate.json'
       - '.gitignore'
-  # To run it on any branch by hand.
+  # To run it by hand: on any branch it builds and tests; only on main does it publish a SNAPSHOT.
   workflow_dispatch:
 
 permissions:
@@ -114,22 +114,22 @@ jobs:
         run: ./mvnw --batch-mode --no-transfer-progress verify
 
   # SNAPSHOTs to Descoped's AWS CodeArtifact repository, read publicly at https://maven.descoped.io/, for development
-  # across repositories: on a push to main (X.Y.Z-SNAPSHOT) and on a run by hand (X.Y.Z-<branch>-SNAPSHOT on a branch
-  # other than main, so it never replaces main's). Never on a pull request. The role is taken through GitHub's OIDC
-  # token: no secret. The POM has no distributionManagement, so a release version has nowhere to go (the target below
-  # applies to SNAPSHOTs only). A safeguard: the release plugin's commits carry [skip ci], but should a release version
-  # still be built on main (a run by hand), the job skips the deploy and takes no credentials.
+  # across repositories: X.Y.Z-SNAPSHOT from main only, on a push to main or a run by hand on main (after a release,
+  # whose commits start no CI). Never from another branch, never on a pull request. The role is taken through GitHub's
+  # OIDC token: no secret. The POM has no distributionManagement, so a release version has nowhere to go (the target
+  # below applies to SNAPSHOTs only). A safeguard: the release plugin's commits carry [skip ci], but should a release
+  # version still be built on main (a run by hand), the job skips the deploy and takes no credentials.
   snapshot:
     name: Publish SNAPSHOTs
     needs: [build, openssl]
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
-      || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/'))
+      github.ref == 'refs/heads/main'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Two runs on one branch never interleave their uploads of maven-metadata.xml.
+    # Two runs never interleave their uploads of maven-metadata.xml.
     concurrency:
-      group: snapshot-${{ github.ref }}
+      group: snapshot
       cancel-in-progress: false
     permissions:
       id-token: write
@@ -144,18 +144,6 @@ jobs:
           java-version-file: .java-version
           distribution: temurin
           cache: maven
-
-      # Another branch publishes X.Y.Z-<branch>-SNAPSHOT, so it never replaces main's. The branch name comes in
-      # through env and is never interpolated into the script.
-      - name: Branch version
-        if: github.ref != 'refs/heads/main'
-        env:
-          BRANCH: ${{ github.ref_name }}
-        run: |
-          version=$(./mvnw -q help:evaluate -Dexpression=project.version -DforceStdout)
-          name=$(printf '%s' "$BRANCH" | tr -c 'A-Za-z0-9.' '-')
-          ./mvnw --batch-mode --no-transfer-progress versions:set -DgenerateBackupPoms=false -DprocessAllModules=true \
-            -DnewVersion="${version%-SNAPSHOT}-${name}-SNAPSHOT"
 
       - name: Only a SNAPSHOT
         id: version
