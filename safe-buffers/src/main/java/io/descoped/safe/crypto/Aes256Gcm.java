@@ -8,6 +8,7 @@ import io.descoped.safe.internal.OpenSsl;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
@@ -73,7 +74,8 @@ public final class Aes256Gcm {
      *                       receives the ciphertext and then the tag
      * @throws IllegalStateException    if the nonce was used already
      * @throws IllegalArgumentException if the key is not {@value #KEY_LENGTH} bytes of native memory, or {@code out}
-     *                                  is too short or read-only
+     *                                  is too short, read-only, or overlaps the key, the plaintext or the associated
+     *                                  data
      * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
      */
     public static void encrypt(MemorySegment key, Nonce nonce, List<MemorySegment> associatedData,
@@ -85,6 +87,7 @@ public final class Aes256Gcm {
         Objects.requireNonNull(plaintext, "plaintext");
         long length = plaintext.byteSize();
         Segments.writable(out, "output", length + TAG_LENGTH);
+        Segments.separate(out.asSlice(0, length + TAG_LENGTH), "output", read(key, plaintext, associatedData));
         OpenSsl ssl = OpenSsl.get();
         ssl.clearErrors();
         MemorySegment ctx = newContext(ssl);
@@ -128,7 +131,8 @@ public final class Aes256Gcm {
      * @throws AuthenticationException  if the tag does not verify
      * @throws IllegalArgumentException if the key is not {@value #KEY_LENGTH} bytes of native memory, the nonce is not
      *                                  {@value #NONCE_LENGTH} bytes, the ciphertext is shorter than the tag, or
-     *                                  {@code out} is on the heap, too short or read-only
+     *                                  {@code out} is on the heap, too short, read-only, or overlaps the key, the
+     *                                  ciphertext or the associated data
      * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
      */
     public static void decrypt(MemorySegment key, MemorySegment nonce, List<MemorySegment> associatedData,
@@ -142,6 +146,7 @@ public final class Aes256Gcm {
         long length = plaintextLength(ciphertext);
         Segments.secret(out, "output");
         Segments.writable(out, "output", length);
+        Segments.separate(out.asSlice(0, length), "output", read(key, ciphertext, associatedData));
         OpenSsl ssl = OpenSsl.get();
         ssl.clearErrors();
         MemorySegment ctx = newContext(ssl);
@@ -202,6 +207,16 @@ public final class Aes256Gcm {
             decrypt(k, nonce, associatedData, ciphertext, out);
             return null;
         }));
+    }
+
+    /** Everything a call reads besides the nonce, which it copies first. */
+    private static List<MemorySegment> read(MemorySegment key, MemorySegment input,
+                                            List<MemorySegment> associatedData) {
+        List<MemorySegment> read = new ArrayList<>(associatedData.size() + 2);
+        read.add(key);
+        read.add(input);
+        read.addAll(associatedData);
+        return read;
     }
 
     private static long plaintextLength(MemorySegment ciphertext) {

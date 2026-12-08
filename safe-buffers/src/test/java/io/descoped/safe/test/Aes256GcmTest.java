@@ -334,6 +334,73 @@ class Aes256GcmTest {
     }
 
     @Test
+    void decryptionWritesToAnyNativeMemoryNotOnlyGuarded() {
+        Aes256Gcm.Nonce nonce = Aes256Gcm.nonce();
+        byte[] plaintext = random(100_000);
+        byte[] ciphertext = encrypt(nonce, List.of(), plaintext);
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(plaintext.length);
+            key.withSegment(k -> {
+                Aes256Gcm.decrypt(k, heap(nonce.bytes()), List.of(), heap(ciphertext), out);
+                return null;
+            });
+            assertArrayEquals(plaintext, out.toArray(ValueLayout.JAVA_BYTE));
+        }
+    }
+
+    @Test
+    void encryptionRefusesAnOutputThatOverlapsWhatItReads() {
+        byte[] buffer = random(64);
+        byte[] before = buffer.clone();
+        MemorySegment plaintext = heap(buffer).asSlice(0, 32);
+        IllegalArgumentException inPlace = assertThrows(IllegalArgumentException.class, () -> key.withSegment(k -> {
+            Aes256Gcm.encrypt(k, Aes256Gcm.nonce(), List.of(), plaintext, heap(buffer).asSlice(0, 48));
+            return null;
+        }));
+        assertEquals("The output overlaps the memory the call reads", inPlace.getMessage());
+        MemorySegment aad = heap(buffer).asSlice(40, 8);
+        IllegalArgumentException overAad = assertThrows(IllegalArgumentException.class, () -> key.withSegment(k -> {
+            Aes256Gcm.encrypt(k, Aes256Gcm.nonce(), List.of(aad), heap(new byte[0]), heap(buffer).asSlice(32, 16));
+            return null;
+        }));
+        assertEquals("The output overlaps the memory the call reads", overAad.getMessage());
+        assertArrayEquals(before, buffer);
+        key.withSegment(k -> {
+            Aes256Gcm.encrypt(k, Aes256Gcm.nonce(), List.of(), heap(buffer).asSlice(0, 16),
+                    heap(buffer).asSlice(16, 32));
+            return null;
+        });
+    }
+
+    @Test
+    void decryptionRefusesAnOutputThatOverlapsWhatItReads() {
+        Aes256Gcm.Nonce nonce = Aes256Gcm.nonce();
+        byte[] ciphertext = encrypt(nonce, List.of(), random(32));
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment buffer = arena.allocate(ciphertext.length + 32);
+            MemorySegment.copy(heap(ciphertext), 0, buffer, 0, ciphertext.length);
+            MemorySegment input = buffer.asSlice(0, ciphertext.length);
+            IllegalArgumentException inPlace = assertThrows(IllegalArgumentException.class,
+                    () -> key.withSegment(k -> {
+                        Aes256Gcm.decrypt(k, heap(nonce.bytes()), List.of(), input, buffer.asSlice(8, 32));
+                        return null;
+                    }));
+            assertEquals("The output overlaps the memory the call reads", inPlace.getMessage());
+            MemorySegment rawKey = arena.allocateFrom(ValueLayout.JAVA_BYTE, keyBytes());
+            IllegalArgumentException overKey = assertThrows(IllegalArgumentException.class,
+                    () -> Aes256Gcm.decrypt(rawKey, heap(nonce.bytes()), List.of(), heap(ciphertext), rawKey));
+            assertEquals("The output overlaps the memory the call reads", overKey.getMessage());
+            assertArrayEquals(keyBytes(), rawKey.toArray(ValueLayout.JAVA_BYTE));
+            assertArrayEquals(ciphertext, input.toArray(ValueLayout.JAVA_BYTE));
+            MemorySegment out = buffer.asSlice(ciphertext.length, 32);
+            key.withSegment(k -> {
+                Aes256Gcm.decrypt(k, heap(nonce.bytes()), List.of(), input, out);
+                return null;
+            });
+        }
+    }
+
+    @Test
     void malformedInputIsNotAnAuthenticationFailure() {
         assertThrows(IllegalArgumentException.class,
                 () -> Aes256Gcm.decrypt(memory, key, heap(new byte[12]), List.of(), heap(new byte[15])));

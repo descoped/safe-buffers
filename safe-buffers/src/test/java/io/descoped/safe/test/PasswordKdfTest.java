@@ -118,6 +118,24 @@ class PasswordKdfTest {
         }
     }
 
+    /** Wiping the key after a failure must never wipe the password or the salt it was derived from. */
+    @Test
+    void theKeyMustNotOverlapThePasswordOrTheSalt() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment buffer = arena.allocate(64);
+            buffer.fill((byte) 'p');
+            MemorySegment password = buffer.asSlice(0, 16);
+            MemorySegment salt = buffer.asSlice(16, 16);
+            IllegalArgumentException overPassword = assertThrows(IllegalArgumentException.class,
+                    () -> Pbkdf2.derive(password, salt, 600_000, buffer.asSlice(8, 32)));
+            assertEquals("The output overlaps the memory the call reads", overPassword.getMessage());
+            IllegalArgumentException overSalt = assertThrows(IllegalArgumentException.class,
+                    () -> Pbkdf2.derive(password, salt, 600_000, buffer.asSlice(24, 32)));
+            assertEquals("The output overlaps the memory the call reads", overSalt.getMessage());
+            Pbkdf2.derive(password, salt, 600_000, buffer.asSlice(32, 32));
+        }
+    }
+
     /** Argon2id with OpenSSL 3.2 or later; otherwise asserts the refusal, or fails where it is required. */
     private boolean argon2Available() {
         try (Secret password = password("probe");
