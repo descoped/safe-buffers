@@ -83,6 +83,7 @@ final class SigningSubject {
                     pss.setParameter(new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1));
                     yield pss;
                 }
+                case RS256 -> Signature.getInstance("SHA256withRSA");
                 case ES256 -> Signature.getInstance("SHA256withECDSAinP1363Format");
                 case EDDSA -> Signature.getInstance("Ed25519");
             };

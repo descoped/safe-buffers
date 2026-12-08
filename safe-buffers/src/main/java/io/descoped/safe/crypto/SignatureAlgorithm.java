@@ -6,13 +6,20 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The signatures a {@link SigningKey} makes, by their JOSE names (RFC 7518, RFC 8037). Only modern ones: RSA-PSS,
- * ECDSA on P-256 and Ed25519. More may be added, such as ML-DSA once it is settled for JOSE.
+ * The signatures a {@link SigningKey} makes, by their JOSE names (RFC 7518, RFC 8037). Modern ones, and RS256 where
+ * a peer requires it: RSA-PSS, RSASSA-PKCS1-v1_5, ECDSA on P-256 and Ed25519. More may be added, such as ML-DSA once
+ * it is settled for JOSE.
  */
 public enum SignatureAlgorithm {
 
     /** RSASSA-PSS with SHA-256, MGF1 with SHA-256 and a 32-byte salt (RFC 7518 section 3.5), for an RSA key. */
     PS256("SHA256", List.of("PS256")),
+    /**
+     * RSASSA-PKCS1-v1_5 with SHA-256 (RFC 7518 section 3.3), for an RSA key: the older RSA signature, for peers that
+     * take no other, such as Maskinporten. Prefer {@link #PS256} where a peer takes both. It is also TLS 1.2's
+     * {@code rsa_pkcs1_sha256}.
+     */
+    RS256("SHA256", List.of("RS256")),
     /**
      * ECDSA on P-256 with SHA-256, for an EC P-256 key; the signature is JOSE's {@code r || s}, 64 bytes (RFC 7518
      * section 3.4), not DER.
@@ -35,7 +42,7 @@ public enum SignatureAlgorithm {
     /**
      * The name for a JWS header's {@code alg}.
      *
-     * @return {@code PS256}, {@code ES256} or {@code EdDSA}
+     * @return {@code PS256}, {@code RS256}, {@code ES256} or {@code EdDSA}
      */
     public String joseName() {
         return joseNames.getFirst();

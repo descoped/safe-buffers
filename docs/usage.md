@@ -254,9 +254,10 @@ try (SigningKey dpop = SigningKey.generate(SigningKey.Type.EC_P256)) {
   `openssl pkcs12 -in bundle.p12 -nocerts -nodes | openssl pkcs8 -topk8 -nocrypt -out key.pem`, and keep the result as
   a secret.
 - **Generating**: `generate(Type.EC_P256)` or `generate(Type.ED25519)`; RSA keys are read, not generated.
-- **Signing**: `PS256` (RSASSA-PSS, SHA-256, a 32-byte salt), `ES256` (JOSE's 64-byte `r || s`, not DER) and `EdDSA`
-  (Ed25519). `key.algorithms()` lists those a key signs with, best first: pick the first one the other side also
-  takes.
+- **Signing**: `PS256` (RSASSA-PSS, SHA-256, a 32-byte salt), `RS256` (RSASSA-PKCS1-v1_5, SHA-256), `ES256` (JOSE's
+  64-byte `r || s`, not DER) and `EdDSA` (Ed25519). `key.algorithms()` lists those a key signs with, best first: pick
+  the first one the other side also takes. An RSA key lists `PS256` before `RS256`; RS256 is the older padding, for
+  peers that take nothing else, such as Maskinporten. It is also TLS 1.2's `rsa_pkcs1_sha256`.
 - **The public key** is the JDK's `PublicKey`, to verify with, to compare with a certificate's, or to write a public
   JWK from.
 

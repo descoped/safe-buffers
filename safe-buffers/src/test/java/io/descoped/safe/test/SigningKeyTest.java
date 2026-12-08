@@ -180,6 +180,36 @@ class SigningKeyTest {
         }
     }
 
+    /** PKCS#1 v1.5 is deterministic: the signature is the JDK's, byte for byte. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rs256SignsAsTheJdkDoes(boolean nativeMessage) throws GeneralSecurityException {
+        try (SigningKey key = pkcs8(rsa.getPrivate().getEncoded())) {
+            assertEquals(List.of(SignatureAlgorithm.PS256, SignatureAlgorithm.RS256), key.algorithms());
+            assertArrayEquals(jdkRs256(), sign(key, SignatureAlgorithm.RS256, nativeMessage));
+        }
+    }
+
+    /** Each signature chooses its padding: PSS once does not stay for PKCS#1 v1.5, nor the other way. */
+    @Test
+    void rsaPaddingsDoNotCarryOver() throws GeneralSecurityException {
+        byte[] expected = jdkRs256();
+        try (SigningKey key = pkcs8(rsa.getPrivate().getEncoded())) {
+            for (int i = 0; i < 3; i++) {
+                assertTrue(verify("RSASSA-PSS", rsa.getPublic(), sign(key, SignatureAlgorithm.PS256, false)));
+                assertArrayEquals(expected, sign(key, SignatureAlgorithm.RS256, false));
+            }
+            assertTrue(verify("RSASSA-PSS", rsa.getPublic(), sign(key, SignatureAlgorithm.PS256, false)));
+        }
+    }
+
+    private static byte[] jdkRs256() throws GeneralSecurityException {
+        Signature jdk = Signature.getInstance("SHA256withRSA");
+        jdk.initSign(rsa.getPrivate());
+        jdk.update(MESSAGE);
+        return jdk.sign();
+    }
+
     @Test
     void anEmptyMessageSigns() throws GeneralSecurityException {
         try (SigningKey key = pkcs8(ec.getPrivate().getEncoded())) {
@@ -430,8 +460,16 @@ class SigningKeyTest {
         }
         try (SigningKey key = jwk(json(rsaMembers(), ",\"alg\":\"PS256\""))) {
             assertEquals(List.of(SignatureAlgorithm.PS256), key.algorithms());
+            MemorySegment message = MemorySegment.ofArray(MESSAGE);
+            assertThrows(IllegalArgumentException.class, () -> key.sign(SignatureAlgorithm.RS256, message));
         }
-        assertEquals("The JWK's alg is not one of [PS256]", jwkRefusal(json(rsaMembers(), ",\"alg\":\"ES256\"")));
+        try (SigningKey key = jwk(json(rsaMembers(), ",\"alg\":\"RS256\""))) {
+            assertEquals(List.of(SignatureAlgorithm.RS256), key.algorithms());
+        }
+        assertEquals("The JWK's alg is not one of [PS256, RS256]",
+                jwkRefusal(json(rsaMembers(), ",\"alg\":\"ES256\"")));
+        assertEquals("The JWK's alg is not one of [PS256, RS256]",
+                jwkRefusal(json(rsaMembers(), ",\"alg\":\"RS512\"")));
         assertEquals("The JWK's alg is not one of [ES256]", jwkRefusal(json(ecMembers(ec), ",\"alg\":\"none\"")));
         assertEquals("The JWK's use is not one of [sig]", jwkRefusal(json(ecMembers(ec), ",\"use\":\"enc\"")));
         assertEquals("The JWK's key_ops do not include sign",
@@ -577,6 +615,9 @@ class SigningKeyTest {
             assertEquals(algorithm, SignatureAlgorithm.fromJose(algorithm.joseName()).orElseThrow());
         }
         assertEquals(SignatureAlgorithm.EDDSA, SignatureAlgorithm.fromJose("Ed25519").orElseThrow());
-        assertTrue(SignatureAlgorithm.fromJose("RS256").isEmpty());
+        assertEquals(SignatureAlgorithm.RS256, SignatureAlgorithm.fromJose("RS256").orElseThrow());
+        for (String legacy : List.of("RS384", "RS512", "HS256", "none", "ES384")) {
+            assertTrue(SignatureAlgorithm.fromJose(legacy).isEmpty(), legacy);
+        }
     }
 }
