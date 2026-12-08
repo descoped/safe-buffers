@@ -1,0 +1,110 @@
+package io.descoped.safe.test.support.test;
+
+import io.descoped.safe.Secret;
+import io.descoped.safe.SecretMemory;
+import io.descoped.safe.crypto.Aes256Gcm;
+import io.descoped.safe.crypto.Argon2id;
+import io.descoped.safe.crypto.Pbkdf2;
+import io.descoped.safe.crypto.RandomBytes;
+import io.descoped.safe.test.support.HeapDump;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.lang.foreign.MemorySegment;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The subject {@link CryptoCanaryTest} runs in a child JVM: {@code <canary file> <dump file> <mode>}. It reads the
+ * canary into guarded memory and hands it only to one cryptographic operation, as the plaintext, the key or the
+ * password; the heap is dumped after the operation.
+ */
+public final class CryptoSubject {
+
+    private CryptoSubject() {
+    }
+
+    public static void main(String[] args) throws IOException {
+        Path file = Path.of(args[0]);
+        Path dump = Path.of(args[1]);
+        String mode = args[2];
+        byte[] salt = new byte[16];
+        RandomBytes.fill(MemorySegment.ofArray(salt));
+        try (SecretMemory memory = SecretMemory.create(Map.of());
+             Secret canary = readGuarded(memory, file)) {
+            canary.withSegment(segment -> {
+                HeapDump.checksum(segment);
+                return null;
+            });
+            switch (mode) {
+                case "aes-plaintext" -> {
+                    // The canary encrypted and decrypted again, with a random key: plaintext in, plaintext out.
+                    try (Secret key = RandomBytes.secret(memory, Aes256Gcm.KEY_LENGTH)) {
+                        System.out.println("AES " + roundTrip(memory, key, canary));
+                    }
+                }
+                case "aes-key" -> {
+                    // The first 32 bytes of the canary as the key.
+                    try (Secret key = memory.allocate(Aes256Gcm.KEY_LENGTH, out -> canary.withSegment(s -> {
+                        MemorySegment.copy(s, 0, out, 0, Aes256Gcm.KEY_LENGTH);
+                        return null;
+                    }));
+                         Secret plaintext = RandomBytes.secret(memory, 100)) {
+                        System.out.println("AES " + roundTrip(memory, key, plaintext));
+                    }
+                }
+                case "pbkdf2" -> {
+                    try (Secret key = Pbkdf2.derive(memory, canary, MemorySegment.ofArray(salt),
+                            Pbkdf2.MIN_ITERATIONS, 32)) {
+                        System.out.println("DERIVED " + key.length());
+                    }
+                }
+                case "argon2id" -> {
+                    try (Secret key = Argon2id.derive(memory, canary, MemorySegment.ofArray(salt),
+                            Argon2id.Parameters.RECOMMENDED, 32)) {
+                        System.out.println("DERIVED " + key.length());
+                    }
+                }
+                default -> throw new IllegalArgumentException(mode);
+            }
+        }
+        HeapDump.dump(dump);
+    }
+
+    /** Encrypts {@code plaintext} into a heap array (ciphertext is not secret), decrypts it, and compares. */
+    private static boolean roundTrip(SecretMemory memory, Secret key, Secret plaintext) {
+        Aes256Gcm.Nonce nonce = Aes256Gcm.nonce();
+        byte[] header = new byte[13];
+        nonce.copyTo(MemorySegment.ofArray(header).asSlice(1));
+        List<MemorySegment> aad = List.of(MemorySegment.ofArray(header));
+        byte[] ciphertext = new byte[(int) plaintext.length() + Aes256Gcm.TAG_LENGTH];
+        key.withSegment(k -> plaintext.withSegment(p -> {
+            Aes256Gcm.encrypt(k, nonce, aad, p, MemorySegment.ofArray(ciphertext));
+            return null;
+        }));
+        try (Secret decrypted = Aes256Gcm.decrypt(memory, key, MemorySegment.ofArray(nonce.bytes()), aad,
+                MemorySegment.ofArray(ciphertext))) {
+            return decrypted.contentEquals(plaintext);
+        }
+    }
+
+    private static Secret readGuarded(SecretMemory memory, Path file) throws IOException {
+        try (FileChannel channel = FileChannel.open(file)) {
+            return memory.allocate(channel.size(), segment -> {
+                ByteBuffer buffer = segment.asByteBuffer();
+                try {
+                    while (buffer.hasRemaining()) {
+                        if (channel.read(buffer) < 0) {
+                            throw new IllegalStateException("The file is shorter than it was");
+                        }
+                    }
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+        }
+    }
+}
