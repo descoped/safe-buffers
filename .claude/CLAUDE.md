@@ -79,6 +79,7 @@ just build                       # compile with -Xlint:all -Werror, tests (JUnit
 just check                       # what CI checks: build, Javadoc with doclint, the JPMS smoke test
 just test <module> [pattern]     # one module (and what it needs), optionally some tests
 just repeat <module> <pattern> [n]  # a test n times in a row, one result per run (flakiness)
+just soak [calls]                # native memory stays flat over many decryptions, half failing (not in the build)
 just coverage [module]           # JaCoCo per module in <module>/target/site/jacoco, a summary of one
 just smoke                       # JPMS smoke test: module path and class path, with and without native access; jdeps
 just linux [modules] [tests]     # the tests on Linux in Docker, where memfd_secret is in use
