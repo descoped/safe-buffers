@@ -11,10 +11,10 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 /**
  * PEM (RFC 7468) of an unencrypted PKCS#8 private key, {@code -----BEGIN PRIVATE KEY-----}, decoded in native memory.
  * Text around the block (such as {@code openssl pkcs12}'s bag attributes) and blocks of other kinds (such as the
- * certificates {@code openssl pkcs12 -nodes} writes before the key) are skipped; a second private key block is
- * refused. Inside the key's block, the Base64
- * lines may end in LF or CRLF and hold spaces or tabs. The search for the markers and the line ends branches on
- * {@code -} and whitespace only, which the Base64 body never holds; the body is decoded in constant time.
+ * certificates {@code openssl pkcs12 -nodes} writes before the key) are skipped; a private key block of any other form,
+ * or a second one, is refused, and so is a block with no END line. Inside the key's block, the Base64 lines may end in
+ * LF or CRLF and hold spaces or tabs. The search for the markers and the line ends branches on {@code -} and
+ * whitespace only, which the Base64 body never holds; the body is decoded in constant time.
  */
 final class Pem {
 
@@ -22,6 +22,7 @@ final class Pem {
     private static final byte[] DASHES = ascii("-----");
     private static final byte[] END_OF_ANY = ascii("-----END ");
     private static final String LABEL = "PRIVATE KEY";
+    private static final byte[] SPACED_LABEL = ascii(" " + LABEL);
     private static final byte[] END = ascii("-----END " + LABEL + "-----");
 
     private Pem() {
@@ -37,54 +38,53 @@ final class Pem {
     }
 
     /**
-     * The DER inside {@code text}'s private key block, in {@code scratch}. A second private key block, of any form, is
-     * refused: which key was meant is not for this class to guess.
+     * The DER inside {@code text}'s private key block, in {@code scratch}. A block of any private key form, beside or
+     * after that one, is refused: which key was meant is not for this class to guess.
      */
     static MemorySegment decode(MemorySegment text, Scratch scratch) {
-        MemorySegment der = null;
+        @Nullable MemorySegment der = null;
         long from = 0;
-        while (true) {
-            long begin = indexOf(text, BEGIN, from);
-            if (begin < 0) {
-                if (der != null) {
-                    return der;
-                }
-                throw new IllegalArgumentException(from == 0
-                        ? "The key is neither PKCS#8 DER nor PEM: no -----BEGIN line"
-                        : "The PEM holds no -----BEGIN " + LABEL + "----- block");
-            }
+        long begin;
+        while ((begin = indexOf(text, BEGIN, from)) >= 0) {
             long labelStart = begin + BEGIN.length;
             long labelEnd = indexOf(text, DASHES, labelStart);
             if (labelEnd < 0) {
                 throw new IllegalArgumentException("The PEM's -----BEGIN line does not end");
             }
             MemorySegment label = text.asSlice(labelStart, labelEnd - labelStart);
-            boolean key = is(label, LABEL);
-            String refusal = key ? null : refusal(label);
-            if (der != null && (key || refusal != null)) {
-                throw new IllegalArgumentException("The PEM holds more than one private key");
-            }
-            if (refusal != null) {
-                throw new IllegalArgumentException(refusal);
-            }
             long body = labelEnd + DASHES.length;
-            if (key) {
+            if (!isPrivateKey(label)) {
+                // Another kind of block, such as a CERTIFICATE: on past its END line
+                from = pastEnd(text, body, begin);
+            } else if (der != null) {
+                throw new IllegalArgumentException("The PEM holds more than one private key");
+            } else if (!is(label, LABEL)) {
+                throw new IllegalArgumentException(refusal(label));
+            } else {
                 long end = indexOf(text, END, body);
                 if (end < 0) {
                     throw new IllegalArgumentException("The PEM has no -----END " + LABEL + "----- line");
                 }
                 der = body(text, body, end, scratch);
                 from = end + END.length;
-            } else {
-                // Another kind of block, such as a CERTIFICATE: on past its END line
-                long end = indexOf(text, END_OF_ANY, body);
-                if (end < 0) {
-                    throw new IllegalArgumentException("A PEM block (-----BEGIN line at byte " + begin
-                            + ") has no -----END line");
-                }
-                from = end + END_OF_ANY.length;
             }
         }
+        if (der == null) {
+            throw new IllegalArgumentException(from == 0
+                    ? "The key is neither PKCS#8 DER nor PEM: no -----BEGIN line"
+                    : "The PEM holds no -----BEGIN " + LABEL + "----- block");
+        }
+        return der;
+    }
+
+    /** Where the text goes on after the END line of the block that begins at {@code begin}. */
+    private static long pastEnd(MemorySegment text, long body, long begin) {
+        long end = indexOf(text, END_OF_ANY, body);
+        if (end < 0) {
+            throw new IllegalArgumentException("A PEM block (-----BEGIN line at byte " + begin
+                    + ") has no -----END line");
+        }
+        return end + END_OF_ANY.length;
     }
 
     private static MemorySegment body(MemorySegment text, long body, long end, Scratch scratch) {
@@ -106,10 +106,10 @@ final class Pem {
     }
 
     /**
-     * Why a private key block of another form is refused, or {@code null} for a block that is not a private key. The
-     * label is compared in place and never copied: a malformed line could run into the key itself.
+     * Why a private key block of another form is refused. The label is compared in place and never copied: a
+     * malformed line could run into the key itself.
      */
-    private static @Nullable String refusal(MemorySegment label) {
+    private static String refusal(MemorySegment label) {
         if (is(label, "ENCRYPTED PRIVATE KEY")) {
             return "An encrypted PKCS#8 key is not read; decrypt it once with"
                     + " 'openssl pkcs8 -in key.pem -out plain.pem' and keep the result as a secret";
@@ -120,7 +120,14 @@ final class Pem {
                         + " 'openssl pkcs8 -topk8 -nocrypt -in key.pem -out pkcs8.pem'";
             }
         }
-        return null;
+        return "Only an unencrypted PKCS#8 key, -----BEGIN " + LABEL + "-----, is read; this PEM holds a private"
+                + " key of another form";
+    }
+
+    /** Whether a block is a private key of any form: {@code PRIVATE KEY}, or a label that ends in it. */
+    private static boolean isPrivateKey(MemorySegment label) {
+        return is(label, LABEL) || label.byteSize() > SPACED_LABEL.length
+                && matchesAt(label, SPACED_LABEL, label.byteSize() - SPACED_LABEL.length);
     }
 
     private static boolean is(MemorySegment label, String expected) {

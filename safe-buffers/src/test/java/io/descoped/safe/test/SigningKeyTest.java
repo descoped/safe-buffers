@@ -253,10 +253,13 @@ class SigningKeyTest {
         String first = pem(ec.getPrivate().getEncoded(), "\n", 64);
         String certificate = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
         String body = Base64.getMimeEncoder().encodeToString(rsa.getPrivate().getEncoded());
-        for (String label : List.of("PRIVATE KEY", "ENCRYPTED PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY")) {
+        for (String label : List.of("PRIVATE KEY", "ENCRYPTED PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY",
+                "OPENSSH PRIVATE KEY")) {
             String second = "-----BEGIN " + label + "-----\n" + body + "\n-----END " + label + "-----\n";
             assertEquals("The PEM holds more than one private key", refusal(first + certificate + second), label);
         }
+        String openssh = "-----BEGIN OPENSSH PRIVATE KEY-----\n" + body + "\n-----END OPENSSH PRIVATE KEY-----\n";
+        assertTrue(refusal(openssh).startsWith("Only an unencrypted PKCS#8 key"));
         try (SigningKey key = pkcs8((first + certificate).getBytes(StandardCharsets.US_ASCII))) {
             assertEquals(SigningKey.Type.EC_P256, key.type());
         }
@@ -463,11 +466,20 @@ class SigningKeyTest {
     /** A JWK that names two kinds of key is a mistake, not one of them. */
     @Test
     void aJwkOfTwoKindsIsRefused() {
-        assertEquals("The JWK's kty is RSA, but it has crv", jwkRefusal(json(with(rsaMembers(), "crv", "P-256"), "")));
-        assertEquals("The JWK's kty is EC, but it has n",
-                jwkRefusal(json(with(ecMembers(ec), "n", rsaMembers().get("n")), "")));
+        Map<String, String> ecKey = ecMembers(ec);
+        Map<String, String> rsaKey = rsaMembers();
+        for (String member : List.of("crv", "x", "y")) {
+            assertEquals("The JWK's kty is RSA, but it has " + member,
+                    jwkRefusal(json(with(rsaKey, member, ecKey.get(member)), "")));
+        }
+        for (String member : List.of("n", "e", "p", "q", "dp", "dq", "qi")) {
+            assertEquals("The JWK's kty is EC, but it has " + member,
+                    jwkRefusal(json(with(ecKey, member, rsaKey.get(member)), "")));
+            assertEquals("The JWK's kty is OKP, but it has " + member,
+                    jwkRefusal(json(with(ed25519Members(ed25519), member, rsaKey.get(member)), "")));
+        }
         assertEquals("The JWK's kty is OKP, but it has y",
-                jwkRefusal(json(with(ed25519Members(ed25519), "y", ecMembers(ec).get("y")), "")));
+                jwkRefusal(json(with(ed25519Members(ed25519), "y", ecKey.get("y")), "")));
     }
 
     /** The refusal's message, which must hold no piece of the JWK's {@code d}. */

@@ -245,7 +245,8 @@ try (SigningKey dpop = SigningKey.generate(SigningKey.Type.EC_P256)) {
   second at 4096 bits, but over ten seconds at 16384. Read a key once and keep it.
 - **Reading**: `fromPkcs8` takes unencrypted PKCS#8, DER or PEM (`-----BEGIN PRIVATE KEY-----`; text around the block
   and blocks of other kinds, such as certificates, are skipped, and the Base64 lines may end in LF or CRLF; a PEM with
-  more than one private key is refused). `fromJwk` takes a private JWK: RSA with all its CRT values, EC on P-256 or
+  more than one private key, a private key of another form such as OpenSSH's, or a block without its END line, is
+  refused). `fromJwk` takes a private JWK: RSA with all its CRT values, EC on P-256 or
   OKP on Ed25519; one that has members of two kinds, such as a `crv` on RSA, is refused. A JWK's `alg` restricts the
   key to that algorithm; a `use` other than `sig`, `key_ops` without `sign`, or an `alg` the key does not sign with is
   refused. RSA-PSS keys (`id-RSASSA-PSS`) are not read: an ordinary RSA key signs PS256. PKCS#12, encrypted PKCS#8 and
