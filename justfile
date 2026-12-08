@@ -48,6 +48,11 @@ repeat module tests times="10": _jdk
             | tr '\n' ' ' || printf 'build-failed '; \
     done; echo
 
+# Native memory over many decryptions, half failing: the resident size must stay flat (SoakTest). Usage: just soak [calls]
+soak calls="1000000": _jdk
+    ./mvnw -B verify -pl safe-buffers -Djacoco.skip=true -DexcludedGroups= -Dgroups=soak -Dsoak.calls={{calls}} \
+        -Dsurefire.failIfNoSpecifiedTests=false -Dtest=SoakTest
+
 # JaCoCo coverage per module (<module>/target/site/jacoco); with a module, its line and branch totals and each class
 coverage module="": _jdk
     ./mvnw -B -q verify -P coverage

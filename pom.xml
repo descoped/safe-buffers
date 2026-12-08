@@ -36,6 +36,8 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <!-- Empty unless the coverage profile's JaCoCo agent sets it; surefire's argLine adds to it. -->
         <argLine />
+        <!-- Surefire's excludedGroups: tests tagged soak run only through `just soak`, which empties it. -->
+        <excludedGroups>soak</excludedGroups>
         <!-- Reproducible builds: every jar entry gets this time, so the same tag builds the same bytes.
              release:prepare sets it to the release time. -->
         <project.build.outputTimestamp>2026-12-08T00:00:00Z</project.build.outputTimestamp>
