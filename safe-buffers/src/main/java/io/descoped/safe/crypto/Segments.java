@@ -32,6 +32,19 @@ final class Segments {
         return segment;
     }
 
+    /**
+     * The part of the output a call writes shares no byte with what it reads: OpenSSL's result is undefined when they
+     * overlap, and wiping the output on a failure would wipe the caller's input.
+     */
+    static void separate(MemorySegment written, String name, Iterable<MemorySegment> read) {
+        for (MemorySegment segment : read) {
+            // An empty segment reads nothing, wherever its address is
+            if (segment.byteSize() > 0 && written.asOverlappingSlice(segment).isPresent()) {
+                throw new IllegalArgumentException("The " + name + " overlaps the memory the call reads");
+            }
+        }
+    }
+
     static boolean allNative(MemorySegment... segments) {
         for (MemorySegment segment : segments) {
             if (!segment.isNative()) {

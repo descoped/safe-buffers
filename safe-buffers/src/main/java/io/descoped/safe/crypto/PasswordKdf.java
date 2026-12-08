@@ -114,6 +114,7 @@ final class PasswordKdf {
         }
         Segments.secret(out, "output");
         Segments.writable(out, "output", minOutLength);
+        Segments.separate(out, "output", List.of(password, salt));
     }
 
     private record Param(String key, int type, MemorySegment data, long size) {

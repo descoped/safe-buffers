@@ -39,7 +39,8 @@ public final class Pbkdf2 {
      * @param out        native memory of at least {@value #MIN_KEY_LENGTH} bytes, typically a secret's segment
      *                   inside {@link SecretMemory#allocate}; zeroed if the derivation fails
      * @throws IllegalArgumentException if the password is empty or on the heap, the salt is too short, there are too
-     *                                  few iterations, or {@code out} is on the heap, too short or read-only
+     *                                  few iterations, or {@code out} is on the heap, too short, read-only, or
+     *                                  overlaps the password or the salt
      * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
      */
     public static void derive(MemorySegment password, MemorySegment salt, int iterations, MemorySegment out) {
