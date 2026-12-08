@@ -38,7 +38,8 @@ final class Segments {
      */
     static void separate(MemorySegment written, String name, Iterable<MemorySegment> read) {
         for (MemorySegment segment : read) {
-            if (written.asOverlappingSlice(segment).isPresent()) {
+            // An empty segment reads nothing, wherever its address is
+            if (segment.byteSize() > 0 && written.asOverlappingSlice(segment).isPresent()) {
                 throw new IllegalArgumentException("The " + name + " overlaps the memory the call reads");
             }
         }

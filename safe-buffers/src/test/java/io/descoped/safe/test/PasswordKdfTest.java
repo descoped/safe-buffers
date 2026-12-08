@@ -133,6 +133,9 @@ class PasswordKdfTest {
                     () -> Pbkdf2.derive(password, salt, 600_000, buffer.asSlice(24, 32)));
             assertEquals("The output overlaps the memory the call reads", overSalt.getMessage());
             Pbkdf2.derive(password, salt, 600_000, buffer.asSlice(32, 32));
+            IllegalArgumentException argon2 = assertThrows(IllegalArgumentException.class,
+                    () -> Argon2id.derive(password, salt, Argon2id.Parameters.RECOMMENDED, buffer.asSlice(8, 32)));
+            assertEquals("The output overlaps the memory the call reads", argon2.getMessage());
         }
     }
 

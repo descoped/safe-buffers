@@ -366,6 +366,11 @@ class Aes256GcmTest {
         assertEquals("The output overlaps the memory the call reads", overAad.getMessage());
         assertArrayEquals(before, buffer);
         key.withSegment(k -> {
+            Aes256Gcm.encrypt(k, Aes256Gcm.nonce(), List.of(heap(buffer).asSlice(20, 0)), heap(new byte[0]),
+                    heap(buffer).asSlice(0, 16));
+            return null;
+        });
+        key.withSegment(k -> {
             Aes256Gcm.encrypt(k, Aes256Gcm.nonce(), List.of(), heap(buffer).asSlice(0, 16),
                     heap(buffer).asSlice(16, 32));
             return null;
@@ -391,6 +396,14 @@ class Aes256GcmTest {
                     () -> Aes256Gcm.decrypt(rawKey, heap(nonce.bytes()), List.of(), heap(ciphertext), rawKey));
             assertEquals("The output overlaps the memory the call reads", overKey.getMessage());
             assertArrayEquals(keyBytes(), rawKey.toArray(ValueLayout.JAVA_BYTE));
+            MemorySegment aad = buffer.asSlice(ciphertext.length, 8);
+            IllegalArgumentException overAad = assertThrows(IllegalArgumentException.class,
+                    () -> key.withSegment(k -> {
+                        Aes256Gcm.decrypt(k, heap(nonce.bytes()), List.of(aad), heap(ciphertext),
+                                buffer.asSlice(ciphertext.length, 32));
+                        return null;
+                    }));
+            assertEquals("The output overlaps the memory the call reads", overAad.getMessage());
             assertArrayEquals(ciphertext, input.toArray(ValueLayout.JAVA_BYTE));
             MemorySegment out = buffer.asSlice(ciphertext.length, 32);
             key.withSegment(k -> {

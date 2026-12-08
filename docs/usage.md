@@ -109,7 +109,7 @@ callback; a secret input (a key, a password) and a secret output (a derived key,
 memory, and a heap segment is refused. Any native memory will do, not only a secret's: data that is not secret can be
 decrypted into an `Arena`'s segment, which needs no locked memory, and copied to the heap once the tag has verified.
 An output that overlaps what the call reads (the key, the input, the associated data, the password or the salt) is
-refused, so that wiping it after a failure never wipes an input. Methods that return a new `Secret` do the nesting for
+refused, also in place (an output at the input's own address), so that wiping it after a failure never wipes an input. Methods that return a new `Secret` do the nesting for
 you. Only modern algorithms and parameters are offered.
 
 ### Hashes and HMAC: `Sha256`
