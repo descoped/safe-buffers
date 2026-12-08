@@ -17,5 +17,10 @@ Not released yet. The first release.
   callback, and on Linux no core dumps, nothing in a forked child, and `memfd_secret` memory where the kernel offers
   it. Needs `--enable-native-access=io.descoped.safe`.
 - `io.descoped.safe.crypto.Sha256`: SHA-256 and HMAC-SHA256 through OpenSSL, on keys and messages in guarded memory.
+- `io.descoped.safe.crypto.Aes256Gcm`: AES-256-GCM through OpenSSL, with nonces only the library makes, each used
+  once, and no plaintext left unless the tag verifies (`AuthenticationException`).
+- `io.descoped.safe.crypto.Pbkdf2` and `Argon2id`: keys from passwords, into guarded memory, with modern minimum
+  parameters. Argon2id needs OpenSSL 3.2 or later.
+- `io.descoped.safe.crypto.RandomBytes`: random keys straight into guarded memory, and public random bytes for salts.
 - `io.descoped.safe.tls`: a TLS client through OpenSSL on memory buffers, so plaintext never passes through the heap.
 - `safe-buffers-test-support`: the canary heap-dump harness, to prove that your own code keeps a secret off the heap.

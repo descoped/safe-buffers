@@ -18,7 +18,8 @@ Only `io.descoped.safe` makes restricted calls, so no other module needs the fla
 - **OpenSSL 3**, for the cryptography and TLS only: `libssl.so.3` and `libcrypto.so.3` on Linux (Debian and Ubuntu:
   the `libssl3` package, which minimal and distroless images may lack); `brew install openssl@3` on macOS, where only
   Homebrew's locations (`/opt/homebrew/opt/openssl@3/lib`, `/usr/local/opt/openssl@3/lib`) are searched. It is
-  loaded on first use; guarded memory alone does not need it.
+  loaded on first use; guarded memory alone does not need it. Argon2id needs OpenSSL 3.2 or later (Ubuntu 24.04 has
+  3.0; Debian 13 and current Homebrew have 3.5).
 
 An application module `requires io.descoped.safe`. The library has no runtime dependency.
 
@@ -101,9 +102,16 @@ for `memfd_secret` and `getrandom`. If `memfd_secret` is blocked, guarded memory
 
 ## Cryptography: `io.descoped.safe.crypto`
 
-`Sha256` computes SHA-256 and HMAC-SHA256 through OpenSSL's `libcrypto`, reading the key and the message where they
-are and writing the result into the caller's segment. The JDK's `MessageDigest` and `Mac` copy keys and messages
-through heap arrays, which is why they are not used for secrets.
+Everything here goes through OpenSSL's `libcrypto` and reads keys, passwords and plaintext where they are. The JDK's
+`MessageDigest`, `Mac`, `Cipher`, `PBEKeySpec` and `SecureRandom` copy keys and messages through heap arrays, which
+is why they are not used for secrets. Each operation takes `MemorySegment`s, so it can work inside a secret's
+callback; a secret input (a key, a password) and a secret output (a derived key, a decrypted plaintext) must be native
+memory, and a heap segment is refused. Methods that return a new `Secret` do the nesting for you. Only modern
+algorithms and parameters are offered.
+
+### Hashes and HMAC: `Sha256`
+
+`Sha256` computes SHA-256 and HMAC-SHA256, writing the result into the caller's segment.
 
 ```java
 try (Secret tag = memory.allocate(Sha256.LENGTH, out -> key.withSegment(k -> {
@@ -113,6 +121,74 @@ try (Secret tag = memory.allocate(Sha256.LENGTH, out -> key.withSegment(k -> {
     // tag holds HMAC-SHA256(key, message), in guarded memory
 }
 ```
+
+### Random keys and salts: `RandomBytes`
+
+```java
+Secret key = RandomBytes.secret(memory, Aes256Gcm.KEY_LENGTH);   // RAND_priv_bytes, straight into guarded memory
+byte[] salt = new byte[16];
+RandomBytes.fill(MemorySegment.ofArray(salt));                   // RAND_bytes, for values that are not secret
+```
+
+`fillPrivate(segment)` fills a native segment from the private generator, for a writer inside `allocate`. A failure
+of the generator throws; it never returns weak or partial output.
+
+### Authenticated encryption: `Aes256Gcm`
+
+AES-256-GCM with a 32-byte key and a 16-byte tag, which follows the ciphertext. The nonce never comes from the caller:
+`Aes256Gcm.nonce()` makes a random one, which the caller can read (to store it with the ciphertext, or to put it in
+the associated data) and which `encrypt` accepts once. A nonce used twice with one key breaks GCM; with random nonces,
+one key should encrypt no more than 2<sup>32</sup> messages.
+
+```java
+Aes256Gcm.Nonce nonce = Aes256Gcm.nonce();
+byte[] header = new byte[1 + Aes256Gcm.NONCE_LENGTH];                       // your format, for example
+nonce.copyTo(MemorySegment.ofArray(header).asSlice(1));
+List<MemorySegment> aad = List.of(MemorySegment.ofArray(header), context); // authenticated in order, as one
+byte[] ciphertext = new byte[(int) plaintext.length() + Aes256Gcm.TAG_LENGTH];
+key.withSegment(k -> plaintext.withSegment(p -> {
+    Aes256Gcm.encrypt(k, nonce, aad, p, MemorySegment.ofArray(ciphertext));  // ciphertext, then the tag
+    return null;
+}));
+
+try (Secret decrypted = Aes256Gcm.decrypt(memory, key, MemorySegment.ofArray(nonce.bytes()), aad,
+        MemorySegment.ofArray(ciphertext))) {
+    // the plaintext, in guarded memory
+}
+```
+
+- The nonce is spent, atomically, when `encrypt` starts, also if it then fails; a second use throws
+  `IllegalStateException`. There is no way to make a nonce from bytes of your own.
+- The plaintext to encrypt may be any segment, a secret's or the caller's; the ciphertext may go to the heap, since it
+  is not secret. Decryption writes the plaintext only to native memory: a new `Secret`, or a native segment of the
+  caller's.
+- Decryption leaves no plaintext unless the tag verifies. A caller's segment is zeroed and a new secret is never made.
+  The failure is an `AuthenticationException` (a `SafeBuffersException`), which never says which part did not
+  match. Malformed input, such as a nonce that is not 12 bytes or a ciphertext shorter than the tag, is an
+  `IllegalArgumentException` instead.
+- Empty plaintext and empty associated data work; inputs of any length are processed in steps.
+
+### Keys from passwords: `Pbkdf2` and `Argon2id`
+
+Both take the password in a `Secret` (or a native segment) and a salt that is not secret, and derive the key straight
+into guarded memory. Use a new random salt for each password, and store it with what the key protects.
+
+```java
+try (Secret key = Argon2id.derive(memory, password, MemorySegment.ofArray(salt),
+        Argon2id.Parameters.RECOMMENDED, Aes256Gcm.KEY_LENGTH)) {
+    // ...
+}
+try (Secret key = Pbkdf2.derive(memory, password, MemorySegment.ofArray(salt), Pbkdf2.MIN_ITERATIONS,
+        Aes256Gcm.KEY_LENGTH)) {
+    // ...
+}
+```
+
+- **Argon2id** (RFC 9106) is memory-hard and the better choice where it is free. `Parameters(memoryKiB, passes,
+  lanes)`; at least 19,456 KiB and 2 passes (OWASP's minimum), a 16-byte salt and a 16-byte key.
+  `Parameters.RECOMMENDED` is RFC 9106's second recommendation: 64 MiB, 3 passes, 4 lanes. It needs **OpenSSL 3.2 or
+  later**; on OpenSSL 3.0 or 3.1 it throws a `SafeBuffersException` that says so, and everything else works.
+- **PBKDF2-HMAC-SHA256**: at least 600,000 iterations (OWASP's recommendation), a 16-byte salt and a 16-byte key.
 
 ## TLS: `io.descoped.safe.tls`
 

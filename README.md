@@ -6,8 +6,8 @@ system's OpenSSL 3.
 A Java heap holds what it is given until the garbage collector moves or drops it, and a heap dump, a swap file or a
 core dump shows it all. safe-buffers keeps secret values outside the heap, in memory mapped with guard pages, locked
 against swapping, excluded from core dumps and forked children, and readable only inside a callback. The cryptography
-(SHA-256 and HMAC-SHA256) and TLS work on that memory in place, through OpenSSL, so a key, a password or a plaintext
-never needs a heap copy. A canary heap-dump test proves every path.
+(SHA-256, HMAC-SHA256, AES-256-GCM, PBKDF2, Argon2id and random keys) and TLS work on that memory in place, through
+OpenSSL, so a key, a password or a plaintext never needs a heap copy. A canary heap-dump test proves every path.
 
 ```java
 try (SecretMemory memory = SecretMemory.create(Map.of());
@@ -31,7 +31,7 @@ try (SecretMemory memory = SecretMemory.create(Map.of());
 - Java 25 or later.
 - Linux or macOS, on x86_64 or aarch64.
 - OpenSSL 3 (`libcrypto`, `libssl`) for the cryptography and TLS: the system's on Linux, Homebrew's `openssl@3` on
-  macOS.
+  macOS. Argon2id needs OpenSSL 3.2 or later.
 - Native access for the module: `--enable-native-access=io.descoped.safe` (on the class path,
   `--enable-native-access=ALL-UNNAMED`).
 

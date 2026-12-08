@@ -48,7 +48,17 @@ public final class OpenSsl {
     public static final long TLS1_3_VERSION = 0x0304;
     public static final long TLSEXT_NAMETYPE_HOST_NAME = 0;
     public static final long X509_V_OK = 0;
+    public static final int EVP_CTRL_GCM_GET_TAG = 0x10;
+    public static final int EVP_CTRL_GCM_SET_TAG = 0x11;
+    public static final int OSSL_PARAM_UNSIGNED_INTEGER = 2;
+    public static final int OSSL_PARAM_UTF8_STRING = 4;
+    public static final int OSSL_PARAM_OCTET_STRING = 5;
+    /** {@code OSSL_PARAM_UNMODIFIED}: a parameter's {@code return_size} before a call. */
+    public static final long OSSL_PARAM_UNMODIFIED = -1L;
     private static final long OPENSSL_3 = 0x30000000L;
+
+    /** {@code OpenSSL_version_num()}: {@code 0xMNN00PP0}, major, minor and patch. */
+    public final long version;
 
     public final MethodHandle tlsClientMethod;
     public final MethodHandle ctxNew;
@@ -89,6 +99,28 @@ public final class OpenSsl {
     /** {@link #evpDigest} and {@link #hmac} as critical calls, which may be given heap segments. */
     public final MethodHandle evpDigestCritical;
     public final MethodHandle hmacCritical;
+    public final MethodHandle randBytes;
+    public final MethodHandle randPrivBytes;
+    /** {@link #randBytes} as a critical call, for public random bytes into a heap segment. */
+    public final MethodHandle randBytesCritical;
+    public final MethodHandle cipherCtxNew;
+    public final MethodHandle cipherCtxFree;
+    public final MethodHandle cipherCtxCtrl;
+    public final MethodHandle aes256Gcm;
+    public final MethodHandle encryptInit;
+    public final MethodHandle encryptUpdate;
+    public final MethodHandle encryptFinal;
+    public final MethodHandle decryptInit;
+    public final MethodHandle decryptUpdate;
+    public final MethodHandle decryptFinal;
+    /** {@link #encryptUpdate} and {@link #decryptUpdate} as critical calls, which may be given heap segments. */
+    public final MethodHandle encryptUpdateCritical;
+    public final MethodHandle decryptUpdateCritical;
+    public final MethodHandle kdfFetch;
+    public final MethodHandle kdfFree;
+    public final MethodHandle kdfCtxNew;
+    public final MethodHandle kdfCtxFree;
+    public final MethodHandle kdfDerive;
     public final MethodHandle errGetError;
     public final MethodHandle errErrorStringN;
     public final MethodHandle errClearError;
@@ -121,7 +153,7 @@ public final class OpenSsl {
         Linker linker = Linker.nativeLinker();
         Binder b = new Binder(linker, lookup);
         MethodHandle versionNum = b.bind("OpenSSL_version_num", FunctionDescriptor.of(JAVA_LONG));
-        long version = call(() -> (long) versionNum.invokeExact());
+        version = call(() -> (long) versionNum.invokeExact());
         if (Long.compareUnsigned(version, OPENSSL_3) < 0) {
             throw new SafeBuffersException("The cryptography and TLS need OpenSSL 3, found version 0x"
                     + Long.toHexString(version));
@@ -172,6 +204,31 @@ public final class OpenSsl {
         // A critical call holds off the garbage collector until it returns, so it is used only for heap inputs.
         evpDigestCritical = b.critical("EVP_Digest", digest);
         hmacCritical = b.critical("HMAC", mac);
+        FunctionDescriptor rand = FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT);
+        randBytes = b.bind("RAND_bytes", rand);
+        randPrivBytes = b.bind("RAND_priv_bytes", rand);
+        randBytesCritical = b.critical("RAND_bytes", rand);
+        cipherCtxNew = b.bind("EVP_CIPHER_CTX_new", FunctionDescriptor.of(ADDRESS));
+        cipherCtxFree = b.bind("EVP_CIPHER_CTX_free", FunctionDescriptor.ofVoid(ADDRESS));
+        cipherCtxCtrl = b.bind("EVP_CIPHER_CTX_ctrl",
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS));
+        aes256Gcm = b.bind("EVP_aes_256_gcm", FunctionDescriptor.of(ADDRESS));
+        FunctionDescriptor init = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+        FunctionDescriptor update = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT);
+        FunctionDescriptor fin = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+        encryptInit = b.bind("EVP_EncryptInit_ex", init);
+        encryptUpdate = b.bind("EVP_EncryptUpdate", update);
+        encryptFinal = b.bind("EVP_EncryptFinal_ex", fin);
+        decryptInit = b.bind("EVP_DecryptInit_ex", init);
+        decryptUpdate = b.bind("EVP_DecryptUpdate", update);
+        decryptFinal = b.bind("EVP_DecryptFinal_ex", fin);
+        encryptUpdateCritical = b.critical("EVP_EncryptUpdate", update);
+        decryptUpdateCritical = b.critical("EVP_DecryptUpdate", update);
+        kdfFetch = b.bind("EVP_KDF_fetch", FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+        kdfFree = b.bind("EVP_KDF_free", FunctionDescriptor.ofVoid(ADDRESS));
+        kdfCtxNew = b.bind("EVP_KDF_CTX_new", FunctionDescriptor.of(ADDRESS, ADDRESS));
+        kdfCtxFree = b.bind("EVP_KDF_CTX_free", FunctionDescriptor.ofVoid(ADDRESS));
+        kdfDerive = b.bind("EVP_KDF_derive", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS));
         errGetError = b.bind("ERR_get_error", FunctionDescriptor.of(JAVA_LONG));
         errErrorStringN = b.bind("ERR_error_string_n", FunctionDescriptor.ofVoid(JAVA_LONG, ADDRESS, JAVA_LONG));
         errClearError = b.bind("ERR_clear_error", FunctionDescriptor.ofVoid());

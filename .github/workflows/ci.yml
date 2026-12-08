@@ -3,7 +3,8 @@ name: CI
 # On the baseline JDK, the version in .java-version (also the POM's java.version): the build compiles with `release`
 # set to it, and it is the oldest runtime users have. Every run: build, tests and Javadoc of every module, and the JPMS
 # consumer smoke test, on Linux x86_64, and on Linux aarch64 once the repository is public (GitHub's arm64 runners are
-# free for public repositories only). Pushes to main, and pull requests from this repository, add coverage and the
+# free for public repositories only), and the tests once more with OpenSSL 3.5 (job openssl). Pushes to main, and pull
+# requests from this repository, add coverage and the
 # SonarCloud analysis on x86_64 (not gating; pull requests from forks get no token). CI publishes nothing to Maven
 # Central: the Release workflow does. After a green build, a push to main, or a run by hand on
 # a branch, publishes SNAPSHOTs to maven.descoped.io (job snapshot), never a release.
@@ -87,6 +88,31 @@ jobs:
         if: hashFiles('src/it/consumer/run.sh') != ''
         run: src/it/consumer/run.sh
 
+  # The tests again with OpenSSL 3.5, in the image `just linux` uses: GitHub's Ubuntu 24.04 runners have OpenSSL 3.0,
+  # where Argon2id (OpenSSL 3.2 or later) is refused. SAFE_BUFFERS_REQUIRE_ARGON2 makes its tests fail here, rather
+  # than check the refusal, so they cannot pass without running.
+  openssl:
+    name: Build (OpenSSL 3.5)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: maven:3-eclipse-temurin-25
+    env:
+      SAFE_BUFFERS_REQUIRE_ARGON2: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The wrapper needs unzip: without it, it downloads the .tar.gz and checks it against the .zip's checksum.
+      - name: unzip, and the OpenSSL in use
+        run: |
+          apt-get update -qq && apt-get install -y -qq unzip > /dev/null
+          openssl version
+
+      - name: Build and test
+        run: ./mvnw --batch-mode --no-transfer-progress verify
+
   # SNAPSHOTs to Descoped's AWS CodeArtifact repository, read publicly at https://maven.descoped.io/, for development
   # across repositories: on a push to main (X.Y.Z-SNAPSHOT) and on a run by hand (X.Y.Z-<branch>-SNAPSHOT on a branch
   # other than main, so it never replaces main's). Never on a pull request. The role is taken through GitHub's OIDC
@@ -95,7 +121,7 @@ jobs:
   # still be built on main (a run by hand), the job skips the deploy and takes no credentials.
   snapshot:
     name: Publish SNAPSHOTs
-    needs: build
+    needs: [build, openssl]
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main')
       || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/'))
