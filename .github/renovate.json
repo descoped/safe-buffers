@@ -1,0 +1,42 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard"
+  ],
+  "packageRules": [
+    {
+      "description": "Always the latest stable version; CI on the baseline JDK (.java-version) is the gate",
+      "matchManagers": [
+        "maven",
+        "github-actions"
+      ],
+      "automerge": true
+    },
+    {
+      "description": "The baseline JDK (.java-version, and java.version in the root POM) is chosen by hand, never bumped. The workflows read it from .java-version.",
+      "matchDepNames": [
+        "java-jdk"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Maven bumps through the wrapper: Renovate does not update distributionSha256Sum, so CI fails until it is set by hand (see .claude/CLAUDE.md, Maven Wrapper)",
+      "matchManagers": [
+        "maven-wrapper"
+      ],
+      "labels": [
+        "maven-wrapper"
+      ],
+      "prBodyNotes": [
+        "Update `distributionSha256Sum` in `.mvn/wrapper/maven-wrapper.properties` to the SHA-256 of the new `apache-maven-<version>-bin.zip`, after checking the zip against Maven's published `.sha512`."
+      ]
+    }
+  ],
+  "vulnerabilityAlerts": {
+    "labels": [
+      "security"
+    ],
+    "automerge": true
+  }
+}

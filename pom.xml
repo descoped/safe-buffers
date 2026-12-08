@@ -1,0 +1,378 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" child.project.url.inherit.append.path="false" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- Parent and aggregator of every module. All modules share this version and are released together. -->
+    <groupId>io.descoped.safe</groupId>
+    <artifactId>safe-buffers-project</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>Safe Buffers Project</name>
+    <description>Secrets in guarded native memory, never on the Java heap, and the cryptography and TLS that work on
+        them through the system's OpenSSL 3.
+    </description>
+    <url>https://github.com/descoped/safe-buffers</url>
+    <inceptionYear>2026</inceptionYear>
+
+    <organization>
+        <name>Descoped</name>
+        <url>https://descoped.io</url>
+    </organization>
+
+    <modules>
+        <module>safe-buffers</module>
+        <module>safe-buffers-test-support</module>
+        <!-- One coverage report over every module, for SonarCloud; never published. -->
+        <module>safe-buffers-coverage</module>
+    </modules>
+
+    <properties>
+        <java.version>25</java.version>
+        <jacoco.version>0.8.16</jacoco.version>
+        <maven.compiler.release>${java.version}</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <!-- Empty unless the coverage profile's JaCoCo agent sets it; surefire's argLine adds to it. -->
+        <argLine />
+        <!-- Reproducible builds: every jar entry gets this time, so the same tag builds the same bytes.
+             release:prepare sets it to the release time. -->
+        <project.build.outputTimestamp>2026-12-08T00:00:00Z</project.build.outputTimestamp>
+
+        <!-- Dependency versions, as properties: the library has no runtime dependency. -->
+        <jspecify.version>1.0.1</jspecify.version>
+        <junit.version>6.1.3</junit.version>
+    </properties>
+
+    <licenses>
+        <license>
+            <name>The Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+        </license>
+    </licenses>
+
+    <developers>
+        <developer>
+            <name>Ove Ranheim</name>
+            <email>ove.ranheim@gmail.com</email>
+            <url>https://www.linkedin.com/in/overanheim/</url>
+            <organization>Descoped</organization>
+            <organizationUrl>https://descoped.io</organizationUrl>
+        </developer>
+    </developers>
+
+    <!-- The modules live in this repository: their url and scm are the project's, not <url>/<artifactId>. -->
+    <scm child.scm.connection.inherit.append.path="false" child.scm.developerConnection.inherit.append.path="false" child.scm.url.inherit.append.path="false">
+        <connection>scm:git:git://github.com/descoped/safe-buffers.git</connection>
+        <developerConnection>scm:git:git@github.com:descoped/safe-buffers.git</developerConnection>
+        <url>https://github.com/descoped/safe-buffers</url>
+        <tag>HEAD</tag>
+    </scm>
+
+    <!-- SNAPSHOTs of other Descoped modules, read from maven.descoped.io during development. Releases come from Maven
+         Central, Maven's default; a release has no SNAPSHOT dependency (the central profile's enforcer refuses one).
+         The id is not descoped-snapshots: that server holds the publishing token, which must never go to this URL.
+         The POM has no distributionManagement: CI names the SNAPSHOT target on its command line, so a release
+         cannot go there. -->
+    <repositories>
+        <repository>
+            <id>descoped-snapshots-public</id>
+            <url>https://maven.descoped.io/</url>
+            <releases>
+                <enabled>false</enabled>
+            </releases>
+        </repository>
+    </repositories>
+
+    <profiles>
+        <!-- Releases to Maven Central only: the enforcer stops a SNAPSHOT at validate, then
+             central-publishing-maven-plugin uploads the bundle to the Portal, which validates and publishes it, and
+             waits until it is validated. The Release workflow deploys with it (.github/workflows/release.yml); the
+             defaults publishingServerId `central` (the server in the workflow's settings.xml) and waitUntil validated
+             are not written here. safe-buffers-coverage sets skipPublishing, which keeps it out of the bundle.
+             The steps: docs/releasing.md. -->
+        <profile>
+            <id>central</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>only-releases-to-central</id>
+                                <goals>
+                                    <goal>enforce</goal>
+                                </goals>
+                                <configuration>
+                                    <rules>
+                                        <requireReleaseVersion>
+                                            <message>Only releases go to Maven Central; SNAPSHOTs go to maven.descoped.io (published by CI).</message>
+                                        </requireReleaseVersion>
+                                        <requireReleaseDeps>
+                                            <message>A release has no SNAPSHOT dependency.</message>
+                                        </requireReleaseDeps>
+                                    </rules>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>attach-sources</id>
+                                <goals>
+                                    <goal>jar-no-fork</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.12.0</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <!-- MD5 and SHA-1 only, the checksums Central requires: the default (all) adds SHA-256
+                                 and SHA-512, two more files per artifact on the namespace's monthly file count. -->
+                            <checksums>required</checksums>
+                            <!-- The Portal publishes the deployment by itself once it is validated: a release is
+                                 started on Ove's word, with nothing to press. The deploy waits only until the Portal
+                                 has validated it (the default waitUntil), so a rejected bundle fails the Release
+                                 workflow, but no runner waits the 10 to 60 minutes Central takes to publish; the
+                                 GitHub release is the workflow's second step. -->
+                            <autoPublish>true</autoPublish>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <!-- Central requires a signature on every file. In the Release workflow gpg signs with the release signing
+             subkey, the only secret key in its keyring, and the plugin reads its passphrase from MAVEN_GPG_PASSPHRASE.
+             maven-gpg-plugin's sign goal runs at verify by default. -->
+        <profile>
+            <id>sign</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <version>3.2.8</version>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <profile>
+            <id>coverage</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.jacoco</groupId>
+                        <artifactId>jacoco-maven-plugin</artifactId>
+                        <version>${jacoco.version}</version>
+                        <executions>
+                            <execution>
+                                <id>prepare-agent</id>
+                                <goals>
+                                    <goal>prepare-agent</goal>
+                                </goals>
+                            </execution>
+                            <execution>
+                                <id>report</id>
+                                <phase>prepare-package</phase>
+                                <goals>
+                                    <goal>report</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <!-- One SonarCloud project for the whole reactor, with one JaCoCo report over every module
+             (safe-buffers-coverage): the harness's tests cover the library's code too. -->
+        <profile>
+            <id>sonar</id>
+            <properties>
+                <sonar.host.url>https://sonarcloud.io</sonar.host.url>
+                <sonar.organization>descoped</sonar.organization>
+                <sonar.projectKey>descoped_safe-buffers</sonar.projectKey>
+                <sonar.coverage.jacoco.xmlReportPaths>${maven.multiModuleProjectDirectory}/safe-buffers-coverage/target/site/jacoco-aggregate/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+                <!-- The OpenSSL binding: every TLS and crypto test runs through it, but its other branches are loading
+                     on the other OS (CI is Linux), a missing or old OpenSSL, and native calls that throw, which no
+                     single environment reaches. -->
+                <sonar.coverage.exclusions>**/io/descoped/safe/internal/OpenSsl.java</sonar.coverage.exclusions>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.sonarsource.scanner.maven</groupId>
+                        <artifactId>sonar-maven-plugin</artifactId>
+                        <version>5.9.0.7382</version>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>3.16.0</version>
+                    <configuration>
+                        <compilerArgs>
+                            <arg>-Xlint:all</arg>
+                            <arg>-Werror</arg>
+                        </compilerArgs>
+                    </configuration>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <version>3.5.0</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <version>3.5.1</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>3.6.1</version>
+                    <configuration>
+                        <!-- Guarded memory, the OpenSSL binding and TLS need native access. @{argLine} keeps what the
+                             coverage profile's JaCoCo agent sets. -->
+                        <argLine>@{argLine} --enable-native-access=io.descoped.safe</argLine>
+                    </configuration>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-javadoc-plugin</artifactId>
+                    <version>3.12.0</version>
+                    <configuration>
+                        <doclint>all</doclint>
+                        <failOnWarnings>true</failOnWarnings>
+                    </configuration>
+                </plugin>
+
+                <!-- copy-dependencies in src/it/consumer/run.sh -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-dependency-plugin</artifactId>
+                    <version>3.11.0</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-install-plugin</artifactId>
+                    <version>3.2.0</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-deploy-plugin</artifactId>
+                    <version>3.2.0</version>
+                </plugin>
+
+                <!-- source:jar-no-fork, help:evaluate and versions:set, used by CI's snapshot job -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-source-plugin</artifactId>
+                    <version>3.4.0</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-help-plugin</artifactId>
+                    <version>3.6.0</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>versions-maven-plugin</artifactId>
+                    <version>2.26.0</version>
+                </plugin>
+
+                <plugin>
+                    <!-- release:prepare only: release:perform is never used (see docs/releasing.md). Every module
+                         shares one version. -->
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-release-plugin</artifactId>
+                    <version>3.3.1</version>
+                    <configuration>
+                        <tagNameFormat>v@{project.version}</tagNameFormat>
+                        <autoVersionSubmodules>true</autoVersionSubmodules>
+                        <!-- release:prepare builds and tests the release; that is its one test run. [skip ci] keeps
+                             GitHub from starting the workflows again for its two commits. -->
+                        <scmCommentPrefix>[maven-release-plugin] [skip ci]</scmCommentPrefix>
+                    </configuration>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <version>3.7.0</version>
+                <executions>
+                    <execution>
+                        <id>enforce</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireJavaVersion>
+                                    <version>${java.version}</version>
+                                </requireJavaVersion>
+                                <!-- 3.9.0: the pinned maven-help-plugin and versions-maven-plugin need it. Not
+                                     Maven 4: central-publishing-maven-plugin does not work on it (Central's
+                                     documentation); the upper bound 4.0.0-alpha also refuses Maven 4's alphas, betas
+                                     and release candidates, which [,4) lets through. -->
+                                <requireMavenVersion>
+                                    <version>[3.9.0,4.0.0-alpha)</version>
+                                </requireMavenVersion>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>
