@@ -6,7 +6,7 @@
      in a pull request before release:prepare, so the tag holds it. -->
 
 All notable changes. All modules share one version, which follows semantic versioning: a breaking change is listed
-under "Breaking" in its release, with what to do ([versions](https://github.com/descoped/safe-buffers/blob/main/docs/compatibility.md)).
+under "Breaking" in its release, with what to do ([versions](https://github.com/descoped/safe-buffers-project/blob/main/docs/compatibility.md)).
 
 ## 0.1.0
 
