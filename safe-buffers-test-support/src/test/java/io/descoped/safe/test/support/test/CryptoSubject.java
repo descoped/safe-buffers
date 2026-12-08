@@ -6,6 +6,7 @@ import io.descoped.safe.crypto.Aes256Gcm;
 import io.descoped.safe.crypto.Argon2id;
 import io.descoped.safe.crypto.Pbkdf2;
 import io.descoped.safe.crypto.RandomBytes;
+import io.descoped.safe.crypto.SignatureAlgorithm;
 import io.descoped.safe.crypto.XAes256Gcm;
 import io.descoped.safe.test.support.HeapDump;
 
@@ -15,6 +16,7 @@ import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -23,14 +25,16 @@ import java.util.Map;
 /**
  * The subject {@link CryptoCanaryTest} runs in a child JVM: {@code <canary file> <dump file> <mode>}. It reads the
  * canary into guarded memory and hands it only to one cryptographic operation, as the plaintext, the key or the
- * password; the heap is dumped after the operation. The XAES-256-GCM modes print the nonce, which is not secret.
+ * password; the heap is dumped after the operation. The XAES-256-GCM modes print the nonce, which is not secret. The
+ * signing modes ({@link SigningSubject}) make the canary's first 32 bytes a private key, read as PKCS#8, PEM or a JWK,
+ * and sign with it; {@code sign-rsa} reads the test's RSA key, PKCS#8 DER or a JWK, from a second file.
  */
 public final class CryptoSubject {
 
     private CryptoSubject() {
     }
 
-    public static void main(String[] args) throws IOException {
+    public static void main(String[] args) throws IOException, GeneralSecurityException {
         Path file = Path.of(args[0]);
         Path dump = Path.of(args[1]);
         String mode = args[2];
@@ -96,6 +100,14 @@ public final class CryptoSubject {
                         System.out.println("DERIVED " + key.length());
                     }
                 }
+                case "sign-ed25519", "sign-ec", "sign-pem", "sign-jwk-ed25519", "sign-jwk-ec" ->
+                        System.out.println("SIGNED " + SigningSubject.sign(memory, canary, mode));
+                case "sign-rsa" -> {
+                    // The key is the test's RSA key, in a second file: its private values are what the dump must lack
+                    try (Secret pkcs8 = readGuarded(memory, Path.of(args[3]))) {
+                        System.out.println("SIGNED " + SigningSubject.signWith(pkcs8, SignatureAlgorithm.PS256));
+                    }
+                }
                 default -> throw new IllegalArgumentException(mode);
             }
         }
@@ -152,7 +164,7 @@ public final class CryptoSubject {
         return Arrays.equals(document, decrypted);
     }
 
-    private static Secret readGuarded(SecretMemory memory, Path file) throws IOException {
+    static Secret readGuarded(SecretMemory memory, Path file) throws IOException {
         try (FileChannel channel = FileChannel.open(file)) {
             return memory.allocate(channel.size(), segment -> {
                 ByteBuffer buffer = segment.asByteBuffer();

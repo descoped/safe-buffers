@@ -8,14 +8,21 @@ import io.descoped.safe.test.support.CanaryScan;
 import io.descoped.safe.test.support.HeapCanary;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.SecretKeySpec;
 import java.lang.foreign.MemorySegment;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
+import java.security.KeyPairGenerator;
+import java.security.interfaces.RSAPrivateCrtKey;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -120,6 +127,62 @@ class CryptoCanaryTest {
             }
         }
         return List.of(l, k1, ecb.doFinal(m));
+    }
+
+    /** A private key read as PKCS#8 DER, PEM or a JWK, and signed with, stays off the heap in every encoding. */
+    @ParameterizedTest
+    @ValueSource(strings = {"sign-ed25519", "sign-ec", "sign-pem", "sign-jwk-ed25519", "sign-jwk-ec"})
+    void signingKeysStayOffTheHeap(String mode) throws Exception {
+        HeapCanary.Run run = HeapCanary.create(dir).run(SUBJECT, mode).assertClean();
+        assertTrue(run.output().contains("SIGNED true"), run.output());
+    }
+
+    /**
+     * An RSA key's private values, d, p and q, are in no heap dump after it is read, as PKCS#8 DER or as a JWK, and has
+     * signed; nor, for the JWK, is the Base64url text of each.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anRsaSigningKeyStaysOffTheHeap(boolean jwk) throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        RSAPrivateCrtKey key = (RSAPrivateCrtKey) generator.generateKeyPair().getPrivate();
+        Path file = dir.resolve(jwk ? "rsa.jwk" : "rsa.der");
+        Files.write(file, jwk ? rsaJwk(key).getBytes(StandardCharsets.US_ASCII) : key.getEncoded());
+        HeapCanary.Run run = HeapCanary.create(dir).run(SUBJECT, "sign-rsa", file.toString()).assertClean();
+        assertTrue(run.output().contains("SIGNED true"), run.output());
+        Path dump;
+        try (Stream<Path> files = Files.list(dir)) {
+            dump = files.filter(f -> f.getFileName().toString().endsWith(".hprof")).findFirst().orElseThrow();
+        }
+        byte[] heap = Files.readAllBytes(dump);
+        Map<String, BigInteger> values = Map.of("d", key.getPrivateExponent(), "p", key.getPrimeP(),
+                "q", key.getPrimeQ());
+        for (Map.Entry<String, BigInteger> value : values.entrySet()) {
+            byte[] bytes = value.getValue().toByteArray();
+            byte[] middle = Arrays.copyOfRange(bytes, bytes.length / 2, bytes.length / 2 + 32);
+            assertEquals(-1, indexOf(heap, middle), value.getKey() + " is in the heap dump");
+            assertEquals(List.of(), CanaryScan.of(middle).scan(dump), value.getKey() + ", in any encoding");
+            String text = unsigned(value.getValue());
+            byte[] textMiddle = text.substring(text.length() / 2, text.length() / 2 + 32)
+                    .getBytes(StandardCharsets.US_ASCII);
+            assertEquals(-1, indexOf(heap, textMiddle), value.getKey() + "'s Base64url is in the heap dump");
+        }
+    }
+
+    /** The key as a private JWK, built here in the test's JVM. */
+    private static String rsaJwk(RSAPrivateCrtKey key) {
+        return "{\"kty\":\"RSA\",\"n\":\"" + unsigned(key.getModulus()) + "\",\"e\":\""
+                + unsigned(key.getPublicExponent()) + "\",\"d\":\"" + unsigned(key.getPrivateExponent())
+                + "\",\"p\":\"" + unsigned(key.getPrimeP()) + "\",\"q\":\"" + unsigned(key.getPrimeQ())
+                + "\",\"dp\":\"" + unsigned(key.getPrimeExponentP()) + "\",\"dq\":\""
+                + unsigned(key.getPrimeExponentQ()) + "\",\"qi\":\"" + unsigned(key.getCrtCoefficient()) + "\"}";
+    }
+
+    private static String unsigned(BigInteger value) {
+        byte[] bytes = value.toByteArray();
+        int skip = bytes.length > 1 && bytes[0] == 0 ? 1 : 0;
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(Arrays.copyOfRange(bytes, skip, bytes.length));
     }
 
     @Test

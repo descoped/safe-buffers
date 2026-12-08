@@ -13,7 +13,7 @@ outside this repository, as are plans and work notes: the repository holds only 
 | Module | JPMS module | Role |
 |---|---|---|
 | `safe-buffers-project` (root) | n/a | parent and aggregator, published as the parent POM |
-| `safe-buffers` | `io.descoped.safe` | `Secret`, `SecretMemory`, `Utf8`, `SecretBase64` and `SafeBuffersException` (`io.descoped.safe`); SHA-256, HMAC-SHA256, AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id and random bytes (`io.descoped.safe.crypto`); TLS through OpenSSL (`io.descoped.safe.tls`); the slabs, libc, the OpenSSL binding and UTF-8 in `io.descoped.safe.internal`, exported to no module |
+| `safe-buffers` | `io.descoped.safe` | `Secret`, `SecretMemory`, `Utf8`, `SecretBase64` and `SafeBuffersException` (`io.descoped.safe`); SHA-256, HMAC-SHA256, AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id, random bytes and `SigningKey` (PS256, ES256, EdDSA) (`io.descoped.safe.crypto`); TLS through OpenSSL (`io.descoped.safe.tls`); the slabs, libc, the OpenSSL binding and UTF-8 in `io.descoped.safe.internal`, exported to no module |
 | `safe-buffers-test-support` | `io.descoped.safe.test.support` | the canary heap-dump harness (`HeapCanary`, `HeapDump`, `CanaryScan`), published for users' test scope |
 | `safe-buffers-coverage` | n/a | one JaCoCo report over every module, for SonarCloud; never published |
 

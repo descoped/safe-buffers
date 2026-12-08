@@ -223,6 +223,42 @@ try (Secret key = Pbkdf2.derive(memory, password, MemorySegment.ofArray(salt), P
   later**; on OpenSSL 3.0 or 3.1 it throws a `SafeBuffersException` that says so, and everything else works.
 - **PBKDF2-HMAC-SHA256**: at least 600,000 iterations (OWASP's recommendation), a 16-byte salt and a 16-byte key.
 
+### Signatures: `SigningKey`
+
+A private key that signs where it is: read once from a `Secret`, or generated, into OpenSSL's memory, and never on
+the Java heap. The message may be native or on the heap, and the signature comes back as a `byte[]`: neither is
+secret.
+
+```java
+try (Secret pem = memory.read(channel, 16_384);
+     SigningKey key = SigningKey.fromPkcs8(pem)) {
+    byte[] signature = key.sign(SignatureAlgorithm.PS256, MemorySegment.ofArray(signingInput));
+    PublicKey publicKey = key.publicKey();
+}
+try (SigningKey dpop = SigningKey.generate(SigningKey.Type.EC_P256)) {
+    // dpop.publicKey() for the proof's jwk header, dpop.sign(SignatureAlgorithm.ES256, ...) for each proof
+}
+```
+
+- **Keys**: RSA of 2048 to 16384 bits, EC on P-256 and Ed25519. A key of another kind or size is refused, and so is
+  one whose private and public halves do not belong together.
+- **Reading**: `fromPkcs8` takes unencrypted PKCS#8, DER or PEM (`-----BEGIN PRIVATE KEY-----`; text around the block
+  and blocks of other kinds, such as certificates, are skipped, and the Base64 lines may end in LF or CRLF). `fromJwk`
+  takes a private JWK: RSA with all its CRT values, EC on P-256 or OKP on Ed25519. A JWK's
+  `alg` restricts the key to that algorithm; a `use` other than `sig`, `key_ops` without `sign`, or an `alg` the key
+  does not sign with is refused. PKCS#12, encrypted PKCS#8 and the legacy `RSA PRIVATE KEY` and `EC PRIVATE KEY` PEM
+  forms are not read: convert a key once, for example `openssl pkcs12 -in bundle.p12 -nocerts -nodes | openssl pkcs8
+  -topk8 -nocrypt -out key.pem`, and keep the result as a secret.
+- **Generating**: `generate(Type.EC_P256)` or `generate(Type.ED25519)`; RSA keys are read, not generated.
+- **Signing**: `PS256` (RSASSA-PSS, SHA-256, a 32-byte salt), `ES256` (JOSE's 64-byte `r || s`, not DER) and `EdDSA`
+  (Ed25519). `key.algorithms()` tells which a key signs with.
+- **The public key** is the JDK's `PublicKey`, to verify with, to compare with a certificate's, or to write a public
+  JWK from.
+
+A message on the heap is signed through a critical native call, which holds off the garbage collector while it runs:
+fine for a JWS signing input, less so for megabytes. Any number of threads may sign with one key at once. Close a key
+when it is no longer needed: OpenSSL clears and frees it.
+
 ## TLS: `io.descoped.safe.tls`
 
 A TLS client on memory buffers, through OpenSSL's `libssl` rather than the JDK's `SSLEngine`, which copies plaintext

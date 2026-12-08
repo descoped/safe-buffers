@@ -27,6 +27,9 @@ Not released yet. The first release.
   `decryptNotSecret` decrypts data that is not secret straight into a heap array, checking the tag before it writes.
 - `io.descoped.safe.crypto.Pbkdf2` and `Argon2id`: keys from passwords, into guarded memory, with modern minimum
   parameters. Argon2id needs OpenSSL 3.2 or later.
+- `io.descoped.safe.crypto.SigningKey`: private keys that sign where they are, in OpenSSL's memory, never on the Java
+  heap: read from a `Secret` as PKCS#8 (PEM or DER) or a private JWK (RSA, EC P-256, Ed25519), or generated (EC
+  P-256, Ed25519). PS256, ES256 (JOSE's `r || s`) and EdDSA, with the public key as the JDK's `PublicKey`.
 - `io.descoped.safe.crypto.RandomBytes`: random keys straight into guarded memory, and public random bytes for salts.
 - `io.descoped.safe.tls`: a TLS client through OpenSSL on memory buffers, so plaintext never passes through the heap.
 - `safe-buffers-test-support`: the canary heap-dump harness, to prove that your own code keeps a secret off the heap.
