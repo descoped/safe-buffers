@@ -49,6 +49,13 @@ class CanaryHarnessTest {
         assertFalse(run.output().contains("WARNING"), run.output());
     }
 
+    /** The canary as Base64 text in guarded memory, decoded by SecretBase64: neither the text nor the bytes leak. */
+    @Test
+    void base64DecodingLeavesTheHeapClean() throws Exception {
+        HeapCanary.Run run = HeapCanary.create(dir).run(SUBJECT, "base64").assertClean();
+        assertTrue(run.output().contains("DECODED true"), run.output());
+    }
+
     /** SHA-256 and HMAC-SHA256 through OpenSSL, with the canary as the key and as the message. */
     @Test
     void sha256AndHmacLeaveTheHeapClean() throws Exception {

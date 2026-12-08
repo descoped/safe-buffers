@@ -242,10 +242,28 @@ try (TlsContext context = TlsContext.create(null);          // the system's trus
 
 A `TlsContext` is thread-safe; a `TlsSession` is one connection, used by one thread at a time.
 
-## UTF-8
+## UTF-8 and Base64
 
 `Utf8.isValid(segment)` tells whether memory is valid UTF-8, reading it in place: for code that must choose an
 encoding for a secret (text or Base64, say) inside its callback.
+
+`SecretBase64` decodes Base64 (RFC 4648) from native memory into native memory, for a key that is stored as text,
+such as 32 bytes kept as 44 characters in a secrets store that holds only strings:
+
+```java
+try (Secret text = memory.read(channel, 64);                                // the 44 characters, say
+     Secret key = SecretBase64.decode(memory, text, SecretBase64.Alphabet.STANDARD)) {
+    // 32 bytes, in guarded memory
+}
+```
+
+- `Alphabet.STANDARD` is `A-Z a-z 0-9 + /`; `Alphabet.URL_SAFE` is `A-Z a-z 0-9 - _`. Padding with `=` is required
+  in both.
+- The decoding is strict: any other character, missing or misplaced padding, a length that is not a multiple of 4,
+  or unused bits that are not zero is an `IllegalArgumentException` that names no character, and nothing decoded is
+  left. Whitespace is refused too, so trim a final newline by passing a slice without it, inside the secret's
+  callback, to `decode(segment, alphabet, out)`; `decodedLength(segment)` gives the size of `out`.
+- It runs in constant time with respect to the characters, without a table indexed by a secret byte.
 
 ## Errors
 

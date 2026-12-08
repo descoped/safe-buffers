@@ -17,6 +17,8 @@ Not released yet. The first release.
 - `SecretMemory` and `Secret`: secret values in guarded native memory, with guard pages, `mlock`, no access outside a
   callback, and on Linux no core dumps, nothing in a forked child, and `memfd_secret` memory where the kernel offers
   it. Needs `--enable-native-access=io.descoped.safe`.
+- `SecretBase64`: strict, constant-time Base64 decoding (standard and URL-safe alphabets) from guarded memory into
+  guarded memory, for keys stored as text.
 - `io.descoped.safe.crypto.Sha256`: SHA-256 and HMAC-SHA256 through OpenSSL, on keys and messages in guarded memory.
 - `io.descoped.safe.crypto.Aes256Gcm`: AES-256-GCM through OpenSSL, with nonces only the library makes, each used
   once, and no plaintext left unless the tag verifies (`AuthenticationException`).
