@@ -15,9 +15,8 @@ import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.PublicKey;
 import java.security.spec.X509EncodedKeySpec;
-import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -44,6 +43,8 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  * need too, such as Argon2id's working memory, which would fail.)
  *
  * <p>A key is checked when it is read: its kind and size, and that its private and public halves belong together.
+ * For RSA, that check also tests p and q for primality: a tenth of a second for a 4096-bit key, but some seconds for
+ * 8192 bits and over ten for 16384. Read a key once, and sign with it many times.
  * Thread-safe: any number of threads may sign at once, and {@link #close()} waits for signatures in progress. Close a
  * key as soon as it is no longer needed; one that becomes unreachable without being closed is freed when the garbage
  * collector finds it, and that is logged.
@@ -53,24 +54,25 @@ public final class SigningKey implements AutoCloseable {
     /** The kinds of key. */
     public enum Type {
         /** RSA, 2048 to 16384 bits: {@link SignatureAlgorithm#PS256}. */
-        RSA(EnumSet.of(SignatureAlgorithm.PS256)),
+        RSA(List.of(SignatureAlgorithm.PS256)),
         /** ECDSA on P-256: {@link SignatureAlgorithm#ES256}. */
-        EC_P256(EnumSet.of(SignatureAlgorithm.ES256)),
+        EC_P256(List.of(SignatureAlgorithm.ES256)),
         /** Ed25519: {@link SignatureAlgorithm#EDDSA}. */
-        ED25519(EnumSet.of(SignatureAlgorithm.EDDSA));
+        ED25519(List.of(SignatureAlgorithm.EDDSA));
 
-        private final Set<SignatureAlgorithm> algorithms;
+        private final List<SignatureAlgorithm> algorithms;
 
-        Type(Set<SignatureAlgorithm> algorithms) {
-            this.algorithms = Set.copyOf(algorithms);
+        Type(List<SignatureAlgorithm> algorithms) {
+            this.algorithms = algorithms;
         }
 
         /**
-         * The algorithms a key of this kind signs with.
+         * The algorithms a key of this kind signs with, in order of preference: the first is the strongest, and a
+         * caller that picks the first one a peer also takes gets the best they share.
          *
-         * @return the algorithms
+         * @return the algorithms, best first
          */
-        public Set<SignatureAlgorithm> algorithms() {
+        public List<SignatureAlgorithm> algorithms() {
             return algorithms;
         }
     }
@@ -80,6 +82,7 @@ public final class SigningKey implements AutoCloseable {
     private static final int MIN_RSA_BITS = 2048;
     private static final int MAX_RSA_BITS = 16384;
     private static final int EVP_PKEY_RSA = 6;
+    private static final int EVP_PKEY_RSA_PSS = 912;
     private static final int EVP_PKEY_EC = 408;
     private static final int EVP_PKEY_ED25519 = 1087;
     private static final int RSA_PKCS1_PSS_PADDING = 6;
@@ -87,16 +90,16 @@ public final class SigningKey implements AutoCloseable {
     private static final int FIELD = 32;
 
     private final Type type;
-    private final Set<SignatureAlgorithm> algorithms;
+    private final List<SignatureAlgorithm> algorithms;
     private final PublicKey publicKey;
     private final MemorySegment pkey;
     private final Free free;
     private final Cleaner.Cleanable cleanable;
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
 
-    private SigningKey(Type type, Set<SignatureAlgorithm> algorithms, MemorySegment pkey) {
+    private SigningKey(Type type, List<SignatureAlgorithm> algorithms, MemorySegment pkey) {
         this.type = type;
-        this.algorithms = Set.copyOf(algorithms);
+        this.algorithms = List.copyOf(algorithms);
         this.pkey = pkey;
         this.free = new Free(pkey, new AtomicBoolean());
         this.cleanable = CLEANER.register(this, free);
@@ -129,9 +132,10 @@ public final class SigningKey implements AutoCloseable {
 
     /**
      * Reads an unencrypted PKCS#8 private key, DER or PEM ({@code -----BEGIN PRIVATE KEY-----}; text around the block,
-     * such as {@code openssl pkcs12}'s bag attributes, and blocks of other kinds, such as certificates, are skipped).
-     * Encrypted PKCS#8 and the legacy {@code RSA PRIVATE KEY} and {@code EC PRIVATE KEY} forms are refused, with the
-     * {@code openssl} command that converts them once.
+     * such as {@code openssl pkcs12}'s bag attributes, and blocks of other kinds, such as certificates, are skipped; a
+     * PEM with more than one private key is refused).
+     * Encrypted PKCS#8, RSA-PSS keys and the legacy {@code RSA PRIVATE KEY} and {@code EC PRIVATE KEY} forms are refused,
+     * the legacy ones with the {@code openssl} command that converts them once.
      *
      * @param pkcs8 the key; it stays the caller's, to close
      * @return the key, to close when it is no longer needed
@@ -174,7 +178,8 @@ public final class SigningKey implements AutoCloseable {
      * Reads a private JWK (RFC 7517): RSA with its CRT values ({@code n e d p q dp dq qi}), EC on P-256
      * ({@code x y d}), or OKP on Ed25519 ({@code x d}), in unpadded Base64url. A {@code use} other than {@code sig},
      * {@code key_ops} without {@code sign}, or an {@code alg} the key does not sign with here is refused; an
-     * {@code alg} restricts the key to that algorithm. Other members, such as {@code kid}, are ignored.
+     * {@code alg} restricts the key to that algorithm. A member of another kind, such as a {@code crv} on an RSA key,
+     * is refused; other members, such as {@code kid}, are ignored.
      *
      * @param jwk the JSON object, UTF-8; it stays the caller's, to close
      * @return the key, to close when it is no longer needed
@@ -247,7 +252,7 @@ public final class SigningKey implements AutoCloseable {
             new Native(pkey, ssl.pkeyFree).close();
             throw e;
         }
-        return new SigningKey(type, algorithm == null ? type.algorithms() : EnumSet.of(algorithm), pkey);
+        return new SigningKey(type, algorithm == null ? type.algorithms() : List.of(algorithm), pkey);
     }
 
     private static MemorySegment decode(OpenSsl ssl, MemorySegment der) {
@@ -297,6 +302,8 @@ public final class SigningKey implements AutoCloseable {
             case EVP_PKEY_ED25519 -> {
                 return Type.ED25519;
             }
+            case EVP_PKEY_RSA_PSS -> throw new IllegalArgumentException("An RSA-PSS key (id-RSASSA-PSS) is not read:"
+                    + " give the key as an ordinary RSA key (rsaEncryption), which signs PS256 all the same");
             default -> throw new IllegalArgumentException("An RSA, EC P-256 or Ed25519 key is read; this one is"
                     + " OpenSSL's kind " + id);
         }
@@ -382,11 +389,12 @@ public final class SigningKey implements AutoCloseable {
     }
 
     /**
-     * The algorithms this key signs with: its kind's, or the one a JWK's {@code alg} named.
+     * The algorithms this key signs with, in order of preference: its kind's ({@link Type#algorithms()}), or the one a
+     * JWK's {@code alg} named.
      *
-     * @return the algorithms
+     * @return the algorithms, best first
      */
-    public Set<SignatureAlgorithm> algorithms() {
+    public List<SignatureAlgorithm> algorithms() {
         return algorithms;
     }
 

@@ -17,9 +17,12 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 /**
  * A private JWK (RFC 7517, 7518, 8037) read in native memory and written as PKCS#8 DER into {@link Scratch}, so that
  * OpenSSL reads it as it reads any PKCS#8 key. RSA with all its CRT values (no {@code oth}), EC on P-256, and OKP on
- * Ed25519. The JSON is parsed strictly, and the members the key needs are plain strings: unpadded Base64url for the
- * values. Unknown members (such as {@code kid} or {@code x5c}) are skipped. The parser branches on the JSON's
- * structure only; the values are decoded in constant time.
+ * Ed25519; a member of another kind (a {@code crv} on RSA, an {@code n} on EC) is refused. The JSON's structure is
+ * parsed strictly, and the members the key needs are plain strings: unpadded Base64url for the values. Unknown members
+ * (such as {@code kid} or {@code x5c}) are skipped, and their values are checked only loosely: strings, objects and
+ * arrays by their structure, and a scalar as any run of letters, digits and number signs, not as {@code true},
+ * {@code false}, {@code null} or a number. The parser branches on the JSON's structure only; the values are decoded in
+ * constant time.
  */
 final class Jwk {
 
@@ -30,6 +33,12 @@ final class Jwk {
     private static final List<String> NAMES = Stream.concat(STRINGS.stream(), Stream.of(KEY_OPS, "oth")).toList();
     private static final int MAX_DEPTH = 16;
     private static final int KEY_LENGTH = 32;
+    private static final List<String> RSA_ONLY = List.of("n", "e", "p", "q", "dp", "dq", "qi");
+    /** For each kty, the members of another kind: a JWK that has one names two kinds, and is refused. */
+    private static final Map<String, List<String>> FOREIGN = Map.of(
+            "RSA", List.of("crv", "x", "y"),
+            "EC", RSA_ONLY,
+            "OKP", Stream.concat(RSA_ONLY.stream(), Stream.of("y")).toList());
 
     private static final byte[] VERSION_0 = {0x02, 0x01, 0x00};
     private static final byte[] VERSION_1 = {0x02, 0x01, 0x01};
@@ -257,6 +266,11 @@ final class Jwk {
 
     private Read build(Scratch scratch) {
         String kty = plain("kty", List.of("RSA", "EC", "OKP"));
+        for (String foreign : FOREIGN.get(kty)) {
+            if (members.containsKey(foreign)) {
+                throw new IllegalArgumentException("The JWK's kty is " + kty + ", but it has " + foreign);
+            }
+        }
         String crv = members.containsKey("crv") ? plain("crv", List.of("P-256", "Ed25519")) : null;
         SigningKey.Type type = switch (kty) {
             case "RSA" -> SigningKey.Type.RSA;
