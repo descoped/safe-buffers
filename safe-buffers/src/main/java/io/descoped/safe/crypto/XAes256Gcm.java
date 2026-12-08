@@ -70,7 +70,7 @@ public final class XAes256Gcm {
      * @param associatedData authenticated but not encrypted, in order; may be empty
      * @param plaintext      what to encrypt: a secret's segment, or any segment; may be empty
      * @param out            at least {@code plaintext.byteSize() + }{@value #TAG_LENGTH} bytes, native or heap: it
-     *                       receives the ciphertext and then the tag; zeroed if the call fails
+     *                       receives the ciphertext and then the tag, and holds none of it if the call fails
      * @throws IllegalStateException    if the nonce was used already
      * @throws IllegalArgumentException if the key is not {@value #KEY_LENGTH} bytes of native memory, or {@code out}
      *                                  is too short, read-only, or overlaps the key, the plaintext or the associated
@@ -80,22 +80,19 @@ public final class XAes256Gcm {
     public static void encrypt(MemorySegment key, Nonce nonce, List<MemorySegment> associatedData,
                                MemorySegment plaintext, MemorySegment out) {
         Objects.requireNonNull(nonce, "nonce");
-        nonce.once.spend();
+        nonce.spend();
         Aes256Gcm.checkKey(key);
         Aes256Gcm.checkAssociatedData(associatedData);
         Objects.requireNonNull(plaintext, "plaintext");
         long length = plaintext.byteSize() + TAG_LENGTH;
-        Segments.writable(out, "output", length);
-        Segments.separate(out.asSlice(0, length), "output", Aes256Gcm.read(key, plaintext, associatedData));
+        Segments.writable(out, Segments.OUTPUT, length);
+        Segments.separate(out.asSlice(0, length), Segments.OUTPUT, Aes256Gcm.read(key, plaintext, associatedData));
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment scratch = arena.allocate(SCRATCH);
             try {
-                derive(key, nonce.once.segment(), scratch);
+                derive(key, nonce.segment(), scratch);
                 Aes256Gcm.seal(scratch.asSlice(KX, KEY_LENGTH), scratch.asSlice(NX, HALF_NONCE), associatedData,
                         plaintext, out);
-            } catch (RuntimeException | Error e) {
-                out.asSlice(0, length).fill((byte) 0);
-                throw e;
             } finally {
                 scratch.fill((byte) 0);
             }
@@ -129,18 +126,15 @@ public final class XAes256Gcm {
         }
         Aes256Gcm.checkAssociatedData(associatedData);
         long length = Aes256Gcm.plaintextLength(ciphertext);
-        Segments.secret(out, "output");
-        Segments.writable(out, "output", length);
-        Segments.separate(out.asSlice(0, length), "output", Aes256Gcm.read(key, ciphertext, associatedData));
+        Segments.secret(out, Segments.OUTPUT);
+        Segments.writable(out, Segments.OUTPUT, length);
+        Segments.separate(out.asSlice(0, length), Segments.OUTPUT, Aes256Gcm.read(key, ciphertext, associatedData));
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment scratch = arena.allocate(SCRATCH);
             try {
                 derive(key, nonce, scratch);
                 Aes256Gcm.decrypt(scratch.asSlice(KX, KEY_LENGTH), scratch.asSlice(NX, HALF_NONCE), associatedData,
                         ciphertext, out);
-            } catch (RuntimeException | Error e) {
-                out.asSlice(0, length).fill((byte) 0);
-                throw e;
             } finally {
                 scratch.fill((byte) 0);
             }
@@ -192,7 +186,7 @@ public final class XAes256Gcm {
                     MemorySegment.NULL)), "initialise");
             check(ssl, call(() -> (int) ssl.cipherCtxSetPadding.invokeExact(ctx, 0)), "turn off padding");
             MemorySegment l = scratch.asSlice(L, BLOCK);
-            MemorySegment blocks = scratch.asSlice(BLOCKS, 2 * BLOCK);
+            MemorySegment blocks = scratch.asSlice(BLOCKS, 2L * BLOCK);
             // L: the zero block, which the first input block holds until it is filled
             encryptBlocks(ssl, ctx, l, blocks.asSlice(0, BLOCK), outLength);
             MemorySegment k1 = scratch.asSlice(K1, BLOCK);
@@ -203,7 +197,7 @@ public final class XAes256Gcm {
                 carry = b >>> 7;
             }
             if (carry == 1) {
-                k1.set(JAVA_BYTE, BLOCK - 1, (byte) (k1.get(JAVA_BYTE, BLOCK - 1) ^ 0x87));
+                k1.set(JAVA_BYTE, BLOCK - 1L, (byte) (k1.get(JAVA_BYTE, BLOCK - 1L) ^ 0x87));
             }
             for (int m = 0; m < 2; m++) {
                 MemorySegment block = blocks.asSlice((long) m * BLOCK, BLOCK);
@@ -247,45 +241,10 @@ public final class XAes256Gcm {
      * are not secret; the caller reads them to store them with the ciphertext. It is spent, atomically, when an
      * encryption with it starts, so two encryptions can never share it. Thread-safe.
      */
-    public static final class Nonce {
-
-        private final OnceBytes once;
+    public static final class Nonce extends SingleUseNonce {
 
         private Nonce(byte[] value) {
-            this.once = new OnceBytes(value, "an XAES-256-GCM nonce is used once");
-        }
-
-        /**
-         * The nonce's bytes, a copy.
-         *
-         * @return {@value #NONCE_LENGTH} bytes
-         */
-        public byte[] bytes() {
-            return once.bytes();
-        }
-
-        /**
-         * Copies the nonce's bytes to {@code out}, for example into the header of a ciphertext.
-         *
-         * @param out at least {@value #NONCE_LENGTH} bytes, native or heap
-         * @throws IllegalArgumentException if {@code out} is too short or read-only
-         */
-        public void copyTo(MemorySegment out) {
-            once.copyTo(out);
-        }
-
-        /**
-         * Whether an encryption has used this nonce.
-         *
-         * @return {@code true} once {@link #encrypt} has been called with it
-         */
-        public boolean isSpent() {
-            return once.isSpent();
-        }
-
-        @Override
-        public String toString() {
-            return "Nonce[" + once + "]";
+            super(value, "an XAES-256-GCM nonce is used once");
         }
     }
 }

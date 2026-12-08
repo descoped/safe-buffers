@@ -78,8 +78,8 @@ public final class Aes256Gcm {
     public static void encrypt(MemorySegment key, Nonce nonce, List<MemorySegment> associatedData,
                                MemorySegment plaintext, MemorySegment out) {
         Objects.requireNonNull(nonce, "nonce");
-        nonce.once.spend();
-        seal(key, nonce.once.segment(), associatedData, plaintext, out);
+        nonce.spend();
+        seal(key, nonce.segment(), associatedData, plaintext, out);
     }
 
     /**
@@ -92,8 +92,8 @@ public final class Aes256Gcm {
         checkAssociatedData(associatedData);
         Objects.requireNonNull(plaintext, "plaintext");
         long length = plaintext.byteSize();
-        Segments.writable(out, "output", length + TAG_LENGTH);
-        Segments.separate(out.asSlice(0, length + TAG_LENGTH), "output", read(key, plaintext, associatedData));
+        Segments.writable(out, Segments.OUTPUT, length + TAG_LENGTH);
+        Segments.separate(out.asSlice(0, length + TAG_LENGTH), Segments.OUTPUT, read(key, plaintext, associatedData));
         OpenSsl ssl = OpenSsl.get();
         ssl.clearErrors();
         MemorySegment ctx = newContext(ssl);
@@ -152,9 +152,9 @@ public final class Aes256Gcm {
         }
         checkAssociatedData(associatedData);
         long length = plaintextLength(ciphertext);
-        Segments.secret(out, "output");
-        Segments.writable(out, "output", length);
-        Segments.separate(out.asSlice(0, length), "output", read(key, ciphertext, associatedData));
+        Segments.secret(out, Segments.OUTPUT);
+        Segments.writable(out, Segments.OUTPUT, length);
+        Segments.separate(out.asSlice(0, length), Segments.OUTPUT, read(key, ciphertext, associatedData));
         OpenSsl ssl = OpenSsl.get();
         ssl.clearErrors();
         MemorySegment ctx = newContext(ssl);
@@ -298,45 +298,10 @@ public final class Aes256Gcm {
      * are not secret; the caller reads them to store them with the ciphertext. It is spent, atomically, when an
      * encryption with it starts, so two encryptions can never share it. Thread-safe.
      */
-    public static final class Nonce {
-
-        private final OnceBytes once;
+    public static final class Nonce extends SingleUseNonce {
 
         private Nonce(byte[] value) {
-            this.once = new OnceBytes(value, "a GCM nonce is used once");
-        }
-
-        /**
-         * The nonce's bytes, a copy.
-         *
-         * @return {@value #NONCE_LENGTH} bytes
-         */
-        public byte[] bytes() {
-            return once.bytes();
-        }
-
-        /**
-         * Copies the nonce's bytes to {@code out}, for example into the header of a ciphertext.
-         *
-         * @param out at least {@value #NONCE_LENGTH} bytes, native or heap
-         * @throws IllegalArgumentException if {@code out} is too short or read-only
-         */
-        public void copyTo(MemorySegment out) {
-            once.copyTo(out);
-        }
-
-        /**
-         * Whether an encryption has used this nonce.
-         *
-         * @return {@code true} once {@link #encrypt} has been called with it
-         */
-        public boolean isSpent() {
-            return once.isSpent();
-        }
-
-        @Override
-        public String toString() {
-            return "Nonce[" + once + "]";
+            super(value, "a GCM nonce is used once");
         }
     }
 }

@@ -239,9 +239,12 @@ class XAes256GcmTest {
     void theWrongKeyFailsAuthentication() {
         XAes256Gcm.Nonce nonce = XAes256Gcm.nonce();
         byte[] ciphertext = encrypt(nonce, List.of(), random(10));
+        MemorySegment nonceBytes = heap(nonce.bytes());
+        MemorySegment input = heap(ciphertext);
+        List<MemorySegment> none = List.of();
         try (Secret other = RandomBytes.secret(memory, XAes256Gcm.KEY_LENGTH)) {
-            assertThrows(AuthenticationException.class, () -> XAes256Gcm.decrypt(memory, other,
-                    heap(nonce.bytes()), List.of(), heap(ciphertext)));
+            assertThrows(AuthenticationException.class,
+                    () -> XAes256Gcm.decrypt(memory, other, nonceBytes, none, input));
         }
     }
 
@@ -250,8 +253,10 @@ class XAes256GcmTest {
         XAes256Gcm.Nonce nonce = XAes256Gcm.nonce();
         encrypt(nonce, List.of(), random(4));
         assertTrue(nonce.isSpent());
+        List<MemorySegment> none = List.of();
+        byte[] plaintext = random(4);
         IllegalStateException again = assertThrows(IllegalStateException.class,
-                () -> encrypt(nonce, List.of(), random(4)));
+                () -> encrypt(nonce, none, plaintext));
         assertEquals("This nonce was used already: an XAES-256-GCM nonce is used once", again.getMessage());
         XAes256Gcm.Nonce other = XAes256Gcm.nonce();
         assertEquals(XAes256Gcm.NONCE_LENGTH, other.bytes().length);
@@ -275,10 +280,14 @@ class XAes256GcmTest {
 
     @Test
     void malformedInputIsRefused() {
-        assertThrows(IllegalArgumentException.class, () -> XAes256Gcm.decrypt(memory, key,
-                heap(new byte[12]), List.of(), heap(new byte[32])));
-        assertThrows(IllegalArgumentException.class, () -> XAes256Gcm.decrypt(memory, key,
-                heap(new byte[24]), List.of(), heap(new byte[15])));
+        List<MemorySegment> none = List.of();
+        MemorySegment shortNonce = heap(new byte[12]);
+        MemorySegment nonce24 = heap(new byte[24]);
+        MemorySegment bytes32 = heap(new byte[32]);
+        MemorySegment bytes15 = heap(new byte[15]);
+        assertThrows(IllegalArgumentException.class,
+                () -> XAes256Gcm.decrypt(memory, key, shortNonce, none, bytes32));
+        assertThrows(IllegalArgumentException.class, () -> XAes256Gcm.decrypt(memory, key, nonce24, none, bytes15));
         IllegalArgumentException shortOut = assertThrows(IllegalArgumentException.class, () -> key.withSegment(k -> {
             XAes256Gcm.encrypt(k, XAes256Gcm.nonce(), List.of(), heap(new byte[4]), heap(new byte[19]));
             return null;
@@ -290,12 +299,14 @@ class XAes256GcmTest {
             return null;
         }));
         assertEquals("The output is read-only", readOnly.getMessage());
+        XAes256Gcm.Nonce fresh = XAes256Gcm.nonce();
+        MemorySegment empty = heap(new byte[0]);
+        MemorySegment bytes16 = heap(new byte[16]);
         IllegalArgumentException heapKey = assertThrows(IllegalArgumentException.class,
-                () -> XAes256Gcm.encrypt(heap(new byte[32]), XAes256Gcm.nonce(), List.of(), heap(new byte[0]),
-                        heap(new byte[16])));
+                () -> XAes256Gcm.encrypt(bytes32, fresh, none, empty, bytes16));
         assertTrue(heapKey.getMessage().contains("native memory"), heapKey.getMessage());
         XAes256Gcm.Nonce nonce = XAes256Gcm.nonce();
-        byte[] ciphertext = encrypt(nonce, List.of(), random(10));
+        byte[] ciphertext = encrypt(nonce, none, random(10));
         IllegalArgumentException heapOut = assertThrows(IllegalArgumentException.class, () -> key.withSegment(k -> {
             XAes256Gcm.decrypt(k, heap(nonce.bytes()), List.of(), heap(ciphertext), heap(new byte[10]));
             return null;
@@ -327,8 +338,11 @@ class XAes256GcmTest {
             assertEquals("The output overlaps the memory the call reads", overInput.getMessage());
             assertArrayEquals(ciphertext, input.toArray(ValueLayout.JAVA_BYTE));
             MemorySegment rawKey = arena.allocateFrom(ValueLayout.JAVA_BYTE, keyBytes());
-            assertThrows(IllegalArgumentException.class, () -> XAes256Gcm.decrypt(rawKey, heap(nonce.bytes()),
-                    List.of(), heap(ciphertext), rawKey));
+            MemorySegment nonceBytes = heap(nonce.bytes());
+            MemorySegment heapInput = heap(ciphertext);
+            List<MemorySegment> none = List.of();
+            assertThrows(IllegalArgumentException.class,
+                    () -> XAes256Gcm.decrypt(rawKey, nonceBytes, none, heapInput, rawKey));
             assertArrayEquals(keyBytes(), rawKey.toArray(ValueLayout.JAVA_BYTE));
             assertThrows(IllegalArgumentException.class, () -> key.withSegment(k -> {
                 XAes256Gcm.decrypt(k, heap(nonce.bytes()), List.of(aad), heap(ciphertext), aad);

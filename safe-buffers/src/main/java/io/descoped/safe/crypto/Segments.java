@@ -6,6 +6,9 @@ import java.util.Objects;
 /** Argument checks shared by the cryptography. */
 final class Segments {
 
+    /** The name of what a call writes, in its argument checks. */
+    static final String OUTPUT = "output";
+
     private Segments() {
     }
 
