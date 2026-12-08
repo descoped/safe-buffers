@@ -193,6 +193,56 @@ class XAes256GcmTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 17, 65_536, 65_537, 3 << 20})
+    void decryptsDataThatIsNotSecretIntoTheHeap(int length) throws GeneralSecurityException {
+        byte[] nonce = random(XAes256Gcm.NONCE_LENGTH);
+        byte[] aad = random(length % 50);
+        byte[] plaintext = random(length);
+        byte[] ciphertext = reference(Cipher.ENCRYPT_MODE, keyBytes(), nonce, aad, plaintext);
+        byte[] document = new byte[length];
+        key.withSegment(k -> {
+            XAes256Gcm.decryptNotSecret(k, heap(nonce), List.of(heap(aad)), heap(ciphertext), heap(document));
+            return null;
+        });
+        assertArrayEquals(plaintext, document);
+    }
+
+    /** A changed byte anywhere, the tag included, and the caller's array holds only zeros. */
+    @Test
+    void dataThatIsNotSecretIsZeroedUnlessTheTagVerifies() {
+        XAes256Gcm.Nonce nonce = XAes256Gcm.nonce();
+        byte[] ciphertext = encrypt(nonce, List.of(), random(200_000));
+        for (int i : new int[]{0, 100_000, ciphertext.length - 16, ciphertext.length - 1}) {
+            byte[] changed = ciphertext.clone();
+            changed[i] ^= 1;
+            byte[] document = new byte[200_000];
+            Arrays.fill(document, (byte) 0x55);
+            MemorySegment nonceBytes = heap(nonce.bytes());
+            List<MemorySegment> none = List.of();
+            assertThrows(AuthenticationException.class, () -> key.withSegment(k -> {
+                XAes256Gcm.decryptNotSecret(k, nonceBytes, none, heap(changed), heap(document));
+                return null;
+            }));
+            assertArrayEquals(new byte[200_000], document, "byte " + i);
+        }
+    }
+
+    @Test
+    void dataThatIsNotSecretMayNotOverlapTheCiphertext() {
+        XAes256Gcm.Nonce nonce = XAes256Gcm.nonce();
+        byte[] ciphertext = encrypt(nonce, List.of(), random(64));
+        byte[] before = ciphertext.clone();
+        MemorySegment nonceBytes = heap(nonce.bytes());
+        List<MemorySegment> none = List.of();
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> key.withSegment(k -> {
+            XAes256Gcm.decryptNotSecret(k, nonceBytes, none, heap(ciphertext), heap(ciphertext));
+            return null;
+        }));
+        assertEquals("The output overlaps the memory the call reads", e.getMessage());
+        assertArrayEquals(before, ciphertext);
+    }
+
     @Test
     void associatedDataInPartsIsTheSameAsInOne() throws GeneralSecurityException {
         XAes256Gcm.Nonce nonce = XAes256Gcm.nonce();

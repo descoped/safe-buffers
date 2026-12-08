@@ -25,9 +25,9 @@ Code touching a value outside its use | Slab pages are `PROT_NONE` except while 
 A value left behind after use | Wiped when its `Secret` is closed, when the memory is closed, or, if it was never closed, when the garbage collector finds it unreachable (logged).
 The JDK's TLS copying plaintext through heap arrays | TLS through the system's OpenSSL 3 instead of `SSLEngine`; heap buffers are refused.
 The JDK's `MessageDigest` and `Mac` copying keys and messages to the heap | SHA-256 and HMAC-SHA256 through OpenSSL's `libcrypto`.
-The JDK's `Cipher`, `PBEKeySpec` and `SecureRandom` holding keys, passwords and plaintext in heap arrays | AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id and random keys through OpenSSL, from and into native memory; a heap segment for a key, a password, a derived key or a decrypted plaintext is refused.
+The JDK's `Cipher`, `PBEKeySpec` and `SecureRandom` holding keys, passwords and plaintext in heap arrays | AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id and random keys through OpenSSL, from and into native memory; a heap segment for a key, a password, a derived key or a decrypted plaintext is refused, except by `XAes256Gcm.decryptNotSecret`, for data the caller says is not secret.
 A GCM nonce used twice, which gives away the authentication key | Encryption takes only a nonce the library made, and only once; there is no way to supply one.
-Plaintext from a ciphertext that was changed | Decryption leaves no plaintext unless the tag verifies: the output is zeroed, or the new secret is never made, and `AuthenticationException` says nothing about why.
+Plaintext from a ciphertext that was changed | Decryption leaves no plaintext unless the tag verifies: the output is zeroed, or the new secret is never made, and `AuthenticationException` says nothing about why. `decryptNotSecret` checks the tag before it writes to the heap at all, so no plaintext that has not been verified reaches the heap, as long as the ciphertext does not change during the call.
 The JDK's charset decoders keeping heap buffers | `withChars` and `fromChars` encode and decode UTF-8 themselves, strictly.
 `java.util.Base64` decoding a key stored as text into heap arrays | `SecretBase64` decodes native to native, strictly and in constant time with respect to the characters.
 A secret in an error | Messages say what failed, never a value.
@@ -38,6 +38,12 @@ A secret in an error | Messages say what failed, never a value.
   `withSegment` gives the value itself, with no copy. Whatever the caller does inside the callback is outside the
   library: a copy it keeps, a `String` it makes (`withChars(String::new)`), or a library it passes the value to that
   keeps one. Prefer `withSegment`, or a short `withChars` that hands the array to an API that does not keep it.
+- **Data that is not secret.** `XAes256Gcm.decryptNotSecret` writes the plaintext to the caller's heap array, for a
+  document whose confidentiality the encryption protects at rest but which the caller keeps on the heap anyway. Its
+  tag is verified before anything is written there, and the array is zeroed if anything fails. If the ciphertext
+  changes during the call, the second pass may write plaintext that has not been verified before the final check
+  zeroes it, and the garbage collector may copy the array meanwhile. Once the call returns, the plaintext is the
+  caller's, on the heap; it is for data that is not secret, never for a key.
 - **Code running in the process.** An attacker who can run code in the JVM, attach a debugger or agent, or read the
   process's memory as its user or as root can read a value while it is mapped. Guarded memory makes accidents and
   dumps safe. It is not a sandbox against code that already runs inside the process.

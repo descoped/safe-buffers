@@ -118,17 +118,7 @@ public final class XAes256Gcm {
      */
     public static void decrypt(MemorySegment key, MemorySegment nonce, List<MemorySegment> associatedData,
                                MemorySegment ciphertext, MemorySegment out) {
-        Aes256Gcm.checkKey(key);
-        Objects.requireNonNull(nonce, "nonce");
-        if (nonce.byteSize() != NONCE_LENGTH) {
-            throw new IllegalArgumentException("An XAES-256-GCM nonce is " + NONCE_LENGTH + " bytes, not "
-                    + nonce.byteSize());
-        }
-        Aes256Gcm.checkAssociatedData(associatedData);
-        long length = Aes256Gcm.plaintextLength(ciphertext);
-        Segments.secret(out, Segments.OUTPUT);
-        Segments.writable(out, Segments.OUTPUT, length);
-        Segments.separate(out.asSlice(0, length), Segments.OUTPUT, Aes256Gcm.read(key, ciphertext, associatedData));
+        checkDecryption(key, nonce, associatedData, ciphertext, out, true);
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment scratch = arena.allocate(SCRATCH);
             try {
@@ -137,6 +127,58 @@ public final class XAes256Gcm {
                         ciphertext, out);
             } finally {
                 scratch.fill((byte) 0);
+            }
+        }
+    }
+
+    /**
+     * Decrypts and verifies {@code ciphertext} into {@code out} on the Java heap or in native memory, for data that is
+     * <em>not secret</em>, such as a large document whose confidentiality the encryption protects at rest, but which
+     * the caller keeps in a {@code byte[]} anyway. For a secret, use {@link #decrypt(MemorySegment, MemorySegment, List,
+     * MemorySegment, MemorySegment)}, which writes only to native memory.
+     *
+     * <p>It takes two passes over the ciphertext, which is read in place and never copied. The first only checks the
+     * tag: the plaintext it makes goes through a small native buffer, wiped after. Only if the tag verifies does the
+     * second decrypt into {@code out}, and it checks the tag again. So unless the ciphertext changes during the call,
+     * no plaintext that has not been verified is ever written to {@code out}, nor copied by the garbage collector. The
+     * ciphertext must not change during the call: if it does, the second check fails, and the plaintext the second
+     * pass wrote is zeroed before the call throws. Whatever fails, {@code out} is zeroed; do not read it before the
+     * call returns. The derived key never leaves native memory the call owns, as for
+     * {@link #decrypt(MemorySegment, MemorySegment, List, MemorySegment, MemorySegment)}. The cost is a second pass of
+     * AES-256-GCM.
+     *
+     * @param key            {@value #KEY_LENGTH} bytes of native memory, typically a secret's segment
+     * @param nonce          the {@value #NONCE_LENGTH} bytes of the nonce it was encrypted with, native or heap
+     * @param associatedData the associated data it was encrypted with, in the same order
+     * @param ciphertext     the ciphertext and then the tag, at least {@value #TAG_LENGTH} bytes, native or heap
+     * @param out            at least {@code ciphertext.byteSize() - }{@value #TAG_LENGTH} bytes, native or heap
+     * @throws AuthenticationException  if the tag does not verify
+     * @throws IllegalArgumentException if the key is not {@value #KEY_LENGTH} bytes of native memory, the nonce is not
+     *                                  {@value #NONCE_LENGTH} bytes, the ciphertext is shorter than the tag, or
+     *                                  {@code out} is too short, read-only, or overlaps the key, the ciphertext or the
+     *                                  associated data
+     * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
+     */
+    public static void decryptNotSecret(MemorySegment key, MemorySegment nonce, List<MemorySegment> associatedData,
+                                        MemorySegment ciphertext, MemorySegment out) {
+        long length = checkDecryption(key, nonce, associatedData, ciphertext, out, false);
+        MemorySegment plaintext = out.asSlice(0, length);
+        boolean verified = false;
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment scratch = arena.allocate(SCRATCH);
+            try {
+                derive(key, nonce, scratch);
+                MemorySegment kx = scratch.asSlice(KX, KEY_LENGTH);
+                MemorySegment nx = scratch.asSlice(NX, HALF_NONCE);
+                Aes256Gcm.open(kx, nx, associatedData, ciphertext, null);
+                Aes256Gcm.open(kx, nx, associatedData, ciphertext, plaintext);
+                verified = true;
+            } finally {
+                scratch.fill((byte) 0);
+            }
+        } finally {
+            if (!verified) {
+                plaintext.fill((byte) 0);
             }
         }
     }
@@ -165,6 +207,25 @@ public final class XAes256Gcm {
             decrypt(k, nonce, associatedData, ciphertext, out);
             return null;
         }));
+    }
+
+    /** The checks both decryptions make, in {@link Aes256Gcm}'s order; the plaintext's length. */
+    private static long checkDecryption(MemorySegment key, MemorySegment nonce, List<MemorySegment> associatedData,
+                                        MemorySegment ciphertext, MemorySegment out, boolean nativeOut) {
+        Aes256Gcm.checkKey(key);
+        Objects.requireNonNull(nonce, "nonce");
+        if (nonce.byteSize() != NONCE_LENGTH) {
+            throw new IllegalArgumentException("An XAES-256-GCM nonce is " + NONCE_LENGTH + " bytes, not "
+                    + nonce.byteSize());
+        }
+        Aes256Gcm.checkAssociatedData(associatedData);
+        long length = Aes256Gcm.plaintextLength(ciphertext);
+        if (nativeOut) {
+            Segments.secret(out, Segments.OUTPUT);
+        }
+        Segments.writable(out, Segments.OUTPUT, length);
+        Segments.separate(out.asSlice(0, length), Segments.OUTPUT, Aes256Gcm.read(key, ciphertext, associatedData));
+        return length;
     }
 
     /**

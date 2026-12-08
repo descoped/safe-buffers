@@ -31,9 +31,10 @@ outside this repository, as are plans and work notes: the repository holds only 
   name one module: `--enable-native-access=io.descoped.safe`.
 - **The library guarantees its own safety.** Every public API keeps secret bytes off the Java heap whatever the
   caller does: no public method takes or returns secret bytes in a heap array, a `String` or a heap `ByteBuffer`,
-  except the hand-over copies a caller asks for (`withBytes`, `withChars`), wiped when the callback returns. Every
-  failure path wipes what it wrote. Secret bytes are never logged, never in an exception message, `toString` or test
-  output. A decryption that fails leaves no plaintext the caller can see.
+  except the hand-over copies a caller asks for (`withBytes`, `withChars`), wiped when the callback returns, and
+  `XAes256Gcm.decryptNotSecret`, a decryption the caller names for data that is not secret, which verifies the tag
+  before it writes to the heap. Every failure path wipes what it wrote. Secret bytes are never logged, never in an
+  exception message, `toString` or test output. A decryption that fails leaves no plaintext the caller can see.
 - **OpenSSL 3 only, through FFM** (`java.lang.foreign`), never the JDK's `SSLEngine` or JCE for secret material: they
   copy through heap arrays. Known-answer tests compare every cryptographic result with the JDK's.
 - **Always the latest stable version** of every library, plugin and action. Pre-releases only on request. Old and
