@@ -4,7 +4,7 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 
 /**
- * A slab of plain off-heap memory, for {@code secrets.memory.guard=off} (tests only): off the Java heap and wiped, but
+ * A slab of plain off-heap memory, for {@code safe.memory.guard=off} (tests only): off the Java heap and wiped, but
  * without guard pages, locking or access control, and without native access.
  */
 public final class PlainSlab extends Slab {

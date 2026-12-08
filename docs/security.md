@@ -16,7 +16,7 @@ Threat | Protection
 ---|---
 A heap dump (`jmap`, `-XX:+HeapDumpOnOutOfMemoryError`, a diagnostic agent) | The value is never on the heap, so it is not in the dump. Proven by the canary tests (below).
 The garbage collector leaving copies of moved objects behind | Off-heap memory is never moved or copied by the collector.
-Swap | Pages are locked with `mlock`; by default, memory that cannot be locked is an error (`secrets.memory.lock=required`).
+Swap | Pages are locked with `mlock`; by default, memory that cannot be locked is an error (`safe.memory.lock=required`).
 Core dumps (Linux) | `MADV_DONTDUMP`.
 A forked child process (Linux) | `MADV_WIPEONFORK`, or `MADV_DONTFORK` for `memfd_secret` memory.
 The kernel reading the pages by accident, or through its direct map (Linux 5.14+) | `memfd_secret` where the kernel offers it: the pages are removed from the kernel's direct map.
@@ -43,7 +43,7 @@ A secret in an error | Messages say what failed, never a value.
 - **Side channels** such as Spectre-class attacks are out of scope.
 - **Without `memfd_secret`,** the pages are locked, guarded and kept out of dumps, but remain in the kernel's direct
   map. `SecretMemory.isHiddenFromKernel()` tells which, and a fallback is logged once.
-- **`secrets.memory.guard=off`** turns all of this off. It is meant for tests.
+- **`safe.memory.guard=off`** turns all of this off. It is meant for tests.
 
 ## What the platform must provide
 

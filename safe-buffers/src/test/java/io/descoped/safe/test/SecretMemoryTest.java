@@ -417,7 +417,7 @@ class SecretMemoryTest {
         Map<String, String> maybe = Map.of(SecretMemory.GUARD_KEY, "maybe");
         IllegalArgumentException guard = assertThrows(IllegalArgumentException.class,
                 () -> SecretMemory.create(maybe));
-        assertEquals("Invalid secrets.memory.guard 'maybe': on or off", guard.getMessage());
+        assertEquals("Invalid safe.memory.guard 'maybe': on or off", guard.getMessage());
         Map<String, String> never = Map.of(SecretMemory.LOCK_KEY, "never");
         assertThrows(IllegalArgumentException.class, () -> SecretMemory.create(never));
         assertThrows(IllegalArgumentException.class, () -> memory.allocate(-1, s -> { }));

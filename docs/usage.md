@@ -88,12 +88,12 @@ configuration map:
 
 Key | Values | Default
 ---|---|---
-`secrets.memory.lock` | `required`: memory that cannot be locked is an error; `preferred`: used unlocked, logged once | `required`
-`secrets.memory.guard` | `on`: guarded memory; `off`: plain off-heap memory without guard pages, locking, access control or native access, **for tests only** | `on`
+`safe.memory.lock` | `required`: memory that cannot be locked is an error; `preferred`: used unlocked, logged once | `required`
+`safe.memory.guard` | `on`: guarded memory; `off`: plain off-heap memory without guard pages, locking, access control or native access, **for tests only** | `on`
 
 If the locked-memory limit is too low, `create` and `allocate` fail with "Cannot lock". Raise the limit
 (`ulimit -l`, `docker run --ulimit memlock=...`, or the platform's equivalent) or, accepting swap as a leak path, set
-`secrets.memory.lock=preferred`.
+`safe.memory.lock=preferred`.
 
 A seccomp profile, if the platform filters system calls, must allow what guarded memory calls besides what the JVM
 needs: `mmap`, `mprotect`, `mlock`, `munlock`, `munmap`, `madvise`, and on Linux `ftruncate`, `close`, and `syscall`
@@ -174,7 +174,7 @@ It gets the canary file, the dump file and the extra arguments, in that order. I
 `io.descoped.safe`; a library whose own module makes restricted calls adds it with `nativeAccess(...)`.
 `environment(...)` and `withoutEnvironment(prefix)` control what the subject finds in its environment.
 
-For tests that need secrets but not guarded memory, `secrets.memory.guard=off` needs no native access. To test with
+For tests that need secrets but not guarded memory, `safe.memory.guard=off` needs no native access. To test with
 guarded memory as in production, give the test JVM the flag, for example through Surefire's `argLine`:
 
 ```xml

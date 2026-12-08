@@ -96,7 +96,7 @@ class GuardPageTest {
         // mlock fails, or with memfd_secret its mapping does.
         assertTrue(required.output().contains("REFUSED io.descoped.safe.SafeBuffersException: Cannot lock"
                 + " secret memory ("), required.output());
-        assertTrue(required.output().contains("secrets.memory.lock=preferred"), required.output());
+        assertTrue(required.output().contains("safe.memory.lock=preferred"), required.output());
 
         Result preferred = run(noLocking, access, "create", "preferred");
         assertTrue(preferred.output().contains("CREATED locked=false length=1"), preferred.output());
