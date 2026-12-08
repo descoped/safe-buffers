@@ -197,8 +197,9 @@ Data that is not secret, such as a large document the encryption protects at res
 `byte[]`, can be decrypted straight into the heap with `XAes256Gcm.decryptNotSecret(key, nonce, aad, ciphertext,
 out)`. It takes two passes: the first checks the tag through a small native buffer, and only then does the second
 decrypt into `out`, checking the tag again. Unless the ciphertext changes during the call, no plaintext that has not
-been verified ever reaches the heap; whatever fails, `out` is zeroed. The memory it needs is the ciphertext and `out`,
-with no copy; the cost is a second pass of AES-256-GCM. The key stays in native memory, as for every call.
+been verified ever reaches the heap. Whatever fails once the arguments are accepted, `out` is zeroed; a refused
+argument leaves it untouched, since nothing was written. The memory it needs is the ciphertext and `out`, with no
+copy; the cost is a second pass of AES-256-GCM. The key stays in native memory, as for every call.
 
 ### Keys from passwords: `Pbkdf2` and `Argon2id`
 

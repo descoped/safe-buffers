@@ -142,7 +142,8 @@ public final class XAes256Gcm {
      * second decrypt into {@code out}, and it checks the tag again. So unless the ciphertext changes during the call,
      * no plaintext that has not been verified is ever written to {@code out}, nor copied by the garbage collector. The
      * ciphertext must not change during the call: if it does, the second check fails, and the plaintext the second
-     * pass wrote is zeroed before the call throws. Whatever fails, {@code out} is zeroed; do not read it before the
+     * pass wrote is zeroed before the call throws. Whatever fails once the arguments are accepted, {@code out} is
+     * zeroed; an argument that is refused leaves it as it was, since nothing was written. Do not read it before the
      * call returns. The derived key never leaves native memory the call owns, as for
      * {@link #decrypt(MemorySegment, MemorySegment, List, MemorySegment, MemorySegment)}. The cost is a second pass of
      * AES-256-GCM.
