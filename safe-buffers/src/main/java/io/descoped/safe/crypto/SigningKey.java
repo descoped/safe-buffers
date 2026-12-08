@@ -36,12 +36,12 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  * }
  * }</pre>
  *
- * <p>The keys are modern ones only: RSA of 2048 to 16384 bits (PS256, and RS256 for peers that require it), EC on
- * P-256 (ES256) and Ed25519 (EdDSA). The key is held as an OpenSSL {@code EVP_PKEY}, in OpenSSL's native memory: off
- * the Java heap, and cleared by OpenSSL when the key is freed, but not in guarded memory, so not locked against
- * swapping nor kept out of a core dump. (This
- * class does not set up OpenSSL's secure heap: it is one per process, and OpenSSL then takes from it what other calls
- * need too, such as Argon2id's working memory, which would fail.)
+ * <p>The keys are modern ones only, RSA of 2048 to 16384 bits, EC on P-256 and Ed25519, signing with PS256, ES256 and
+ * EdDSA; RS256 is the one older signature, for peers that require it. The key is held as an OpenSSL {@code EVP_PKEY},
+ * in OpenSSL's native memory: off the Java heap, and cleared by OpenSSL when the key is freed, but not in guarded
+ * memory, so not locked against swapping nor kept out of a core dump. (This class does not set up OpenSSL's secure
+ * heap: it is one per process, and OpenSSL then takes from it what other calls need too, such as Argon2id's working
+ * memory, which would fail.)
  *
  * <p>A key is checked when it is read: its kind and size, and that its private and public halves belong together.
  * For RSA, that check also tests p and q for primality: a tenth of a second for a 4096-bit key, but some seconds for
