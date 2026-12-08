@@ -44,33 +44,7 @@ The canary heap-dump harness, for your own tests that a path keeps a secret off 
 </dependency>
 ```
 
-SNAPSHOTs, for development across repositories, are on `https://maven.descoped.io/`: `X.Y.Z-SNAPSHOT` from main,
-`X.Y.Z-<branch>-SNAPSHOT` from a branch. Builds older than the newest are deleted after 14 days, and a branch SNAPSHOT
-30 days after its last build, so depend on `X.Y.Z-SNAPSHOT`, never on a timestamped build. To use one, put the
-`<repository>` element below in your POM's `<repositories>`, or the whole profile in your `~/.m2/settings.xml`:
-
-```xml
-<profiles>
-    <profile>
-        <id>descoped-snapshots-public</id>
-        <repositories>
-            <repository>
-                <id>descoped-snapshots-public</id>
-                <url>https://maven.descoped.io/</url>
-                <releases>
-                    <enabled>false</enabled>
-                </releases>
-            </repository>
-        </repositories>
-    </profile>
-</profiles>
-<!-- activeProfiles, not activeByDefault: activeByDefault turns off whenever another profile is activated with -P. -->
-<activeProfiles>
-    <activeProfile>descoped-snapshots-public</activeProfile>
-</activeProfiles>
-```
-
-Never give it the id `descoped-snapshots`: in CI that server holds the publishing token.
+SNAPSHOTs are on `https://maven.descoped.io/`; the root POM's `<repositories>` shows how to read them.
 
 ## Working with the code
 
@@ -81,8 +55,7 @@ just linux     # the tests on Linux in Docker, where memfd_secret is in use
 just           # every recipe
 ```
 
-`just` finds the JDK of `.java-version`. Changes: [CHANGELOG.md](CHANGELOG.md). Releases:
-[docs/releasing.md](docs/releasing.md), only by the owner.
+`just` finds the JDK of `.java-version`. Changes: [CHANGELOG.md](CHANGELOG.md). Releases are made only by the owner.
 
 ## License
 
