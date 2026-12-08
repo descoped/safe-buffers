@@ -127,6 +127,36 @@ public final class OpenSsl {
     public final MethodHandle errGetError;
     public final MethodHandle errErrorStringN;
     public final MethodHandle errClearError;
+    /** OpenSSL's secure heap (locked, guarded, cleared on free), where it keeps private key values: set up, and whether. */
+    public final MethodHandle secureMallocInit;
+    public final MethodHandle secureMallocInitialized;
+    /** Private keys: PKCS#8 in, the key's kind and size, a consistency check, generation, the public key out. */
+    public final MethodHandle d2iPkcs8PrivKeyInfo;
+    public final MethodHandle pkcs82Pkey;
+    public final MethodHandle pkcs8PrivKeyInfoFree;
+    public final MethodHandle pkeyFree;
+    public final MethodHandle pkeyGetBaseId;
+    public final MethodHandle pkeyGetBits;
+    public final MethodHandle pkeyGetSize;
+    public final MethodHandle pkeyGetUtf8StringParam;
+    public final MethodHandle pkeyGetRawPublicKey;
+    public final MethodHandle pkeyCtxNewFromPkey;
+    public final MethodHandle pkeyCtxNewFromName;
+    public final MethodHandle pkeyCtxFree;
+    public final MethodHandle pkeyPairwiseCheck;
+    public final MethodHandle pkeyKeygenInit;
+    public final MethodHandle pkeyCtxSetGroupName;
+    public final MethodHandle pkeyGenerate;
+    public final MethodHandle i2dPubkey;
+    /** Signing: a digest context, its set-up with the key, RSA-PSS's settings, and the one-shot signature. */
+    public final MethodHandle mdCtxNew;
+    public final MethodHandle mdCtxFree;
+    public final MethodHandle digestSignInit;
+    public final MethodHandle pkeyCtxSetRsaPadding;
+    public final MethodHandle pkeyCtxSetRsaPssSaltlen;
+    public final MethodHandle digestSign;
+    /** {@link #digestSign} as a critical call, for a message on the heap (a message is not secret). */
+    public final MethodHandle digestSignCritical;
 
     private static final class Holder {
         static final OpenSsl INSTANCE = new OpenSsl();
@@ -237,6 +267,42 @@ public final class OpenSsl {
         errGetError = b.bind("ERR_get_error", FunctionDescriptor.of(JAVA_LONG));
         errErrorStringN = b.bind("ERR_error_string_n", FunctionDescriptor.ofVoid(JAVA_LONG, ADDRESS, JAVA_LONG));
         errClearError = b.bind("ERR_clear_error", FunctionDescriptor.ofVoid());
+        secureMallocInit = b.bind("CRYPTO_secure_malloc_init", FunctionDescriptor.of(JAVA_INT, JAVA_LONG, JAVA_LONG));
+        secureMallocInitialized = b.bind("CRYPTO_secure_malloc_initialized", FunctionDescriptor.of(JAVA_INT));
+        d2iPkcs8PrivKeyInfo = b.bind("d2i_PKCS8_PRIV_KEY_INFO",
+                FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, JAVA_LONG));
+        pkcs82Pkey = b.bind("EVP_PKCS82PKEY", FunctionDescriptor.of(ADDRESS, ADDRESS));
+        pkcs8PrivKeyInfoFree = b.bind("PKCS8_PRIV_KEY_INFO_free", FunctionDescriptor.ofVoid(ADDRESS));
+        pkeyFree = b.bind("EVP_PKEY_free", FunctionDescriptor.ofVoid(ADDRESS));
+        pkeyGetBaseId = b.bind("EVP_PKEY_get_base_id", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+        pkeyGetBits = b.bind("EVP_PKEY_get_bits", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+        pkeyGetSize = b.bind("EVP_PKEY_get_size", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+        pkeyGetUtf8StringParam = b.bind("EVP_PKEY_get_utf8_string_param",
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS));
+        pkeyGetRawPublicKey = b.bind("EVP_PKEY_get_raw_public_key",
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+        pkeyCtxNewFromPkey = b.bind("EVP_PKEY_CTX_new_from_pkey",
+                FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+        pkeyCtxNewFromName = b.bind("EVP_PKEY_CTX_new_from_name",
+                FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+        pkeyCtxFree = b.bind("EVP_PKEY_CTX_free", FunctionDescriptor.ofVoid(ADDRESS));
+        pkeyPairwiseCheck = b.bind("EVP_PKEY_pairwise_check", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+        pkeyKeygenInit = b.bind("EVP_PKEY_keygen_init", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+        pkeyCtxSetGroupName = b.bind("EVP_PKEY_CTX_set_group_name",
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
+        pkeyGenerate = b.bind("EVP_PKEY_generate", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
+        i2dPubkey = b.bind("i2d_PUBKEY", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
+        mdCtxNew = b.bind("EVP_MD_CTX_new", FunctionDescriptor.of(ADDRESS));
+        mdCtxFree = b.bind("EVP_MD_CTX_free", FunctionDescriptor.ofVoid(ADDRESS));
+        digestSignInit = b.bind("EVP_DigestSignInit_ex",
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+        pkeyCtxSetRsaPadding = b.bind("EVP_PKEY_CTX_set_rsa_padding",
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+        pkeyCtxSetRsaPssSaltlen = b.bind("EVP_PKEY_CTX_set_rsa_pss_saltlen",
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
+        FunctionDescriptor sign = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG);
+        digestSign = b.bind("EVP_DigestSign", sign);
+        digestSignCritical = b.critical("EVP_DigestSign", sign);
     }
 
     /** {@code libssl} and {@code libcrypto}, from the first place that has both. */

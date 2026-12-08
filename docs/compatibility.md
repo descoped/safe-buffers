@@ -11,8 +11,11 @@ returns secret bytes in a heap array, a `String` or a heap buffer, except the ha
 leaves no plaintext. A heap segment where a secret belongs is refused, not copied.
 
 Only modern cryptography is offered (AES-256-GCM, XAES-256-GCM, PBKDF2-HMAC-SHA256 with at least 600,000
-iterations, Argon2id, SHA-256 and HMAC-SHA256), with minimum parameters it enforces. There are no legacy algorithms, modes or formats, and no
-path for data a user wrote with them: a user that has such data deals with it in its own code.
+iterations, Argon2id, SHA-256, HMAC-SHA256, and signatures with RSA-PSS, ECDSA on P-256 and Ed25519), with minimum
+parameters it enforces. Private keys are read as unencrypted PKCS#8 or a private JWK; PKCS#12, encrypted PKCS#8 and the
+legacy PEM forms are not read, and a key a user has in one is converted once with `openssl`. There are no legacy
+algorithms, modes or formats, and no path for data a user wrote with them: a user that has such data deals with it in
+its own code.
 
 ## What a version promises
 

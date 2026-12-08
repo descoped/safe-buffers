@@ -8,13 +8,18 @@ import io.descoped.safe.test.support.CanaryScan;
 import io.descoped.safe.test.support.HeapCanary;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.SecretKeySpec;
 import java.lang.foreign.MemorySegment;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
+import java.security.KeyPairGenerator;
+import java.security.interfaces.RSAPrivateCrtKey;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -120,6 +125,39 @@ class CryptoCanaryTest {
             }
         }
         return List.of(l, k1, ecb.doFinal(m));
+    }
+
+    /** A private key read as PKCS#8 DER, PEM or a JWK, and signed with, stays off the heap in every encoding. */
+    @ParameterizedTest
+    @ValueSource(strings = {"sign-ed25519", "sign-ec", "sign-pem", "sign-jwk-ed25519", "sign-jwk-ec"})
+    void signingKeysStayOffTheHeap(String mode) throws Exception {
+        HeapCanary.Run run = HeapCanary.create(dir).run(SUBJECT, mode).assertClean();
+        assertTrue(run.output().contains("SIGNED true"), run.output());
+    }
+
+    /** An RSA key's private values, d, p and q, are in no heap dump after it is read and has signed. */
+    @Test
+    void anRsaSigningKeyStaysOffTheHeap() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        RSAPrivateCrtKey key = (RSAPrivateCrtKey) generator.generateKeyPair().getPrivate();
+        Path file = dir.resolve("rsa.der");
+        Files.write(file, key.getEncoded());
+        HeapCanary.Run run = HeapCanary.create(dir).run(SUBJECT, "sign-rsa", file.toString()).assertClean();
+        assertTrue(run.output().contains("SIGNED true"), run.output());
+        Path dump;
+        try (Stream<Path> files = Files.list(dir)) {
+            dump = files.filter(f -> f.getFileName().toString().endsWith(".hprof")).findFirst().orElseThrow();
+        }
+        byte[] heap = Files.readAllBytes(dump);
+        Map<String, BigInteger> values = Map.of("d", key.getPrivateExponent(), "p", key.getPrimeP(),
+                "q", key.getPrimeQ());
+        for (Map.Entry<String, BigInteger> value : values.entrySet()) {
+            byte[] bytes = value.getValue().toByteArray();
+            byte[] middle = Arrays.copyOfRange(bytes, bytes.length / 2, bytes.length / 2 + 32);
+            assertEquals(-1, indexOf(heap, middle), value.getKey() + " is in the heap dump");
+            assertEquals(List.of(), CanaryScan.of(middle).scan(dump), value.getKey() + ", in any encoding");
+        }
     }
 
     @Test

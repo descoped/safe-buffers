@@ -1,0 +1,171 @@
+package io.descoped.safe.test.support.test;
+
+import io.descoped.safe.Secret;
+import io.descoped.safe.SecretMemory;
+import io.descoped.safe.crypto.SignatureAlgorithm;
+import io.descoped.safe.crypto.SigningKey;
+
+import java.lang.foreign.MemorySegment;
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.interfaces.ECPublicKey;
+import java.security.spec.MGF1ParameterSpec;
+import java.security.spec.PSSParameterSpec;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HexFormat;
+
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+
+/**
+ * {@link CryptoSubject}'s signing modes: the canary's first 32 bytes become an Ed25519 seed or a P-256 scalar, written
+ * into guarded memory as PKCS#8 DER, PEM or a JWK, read by {@link SigningKey} and used to sign. The key bytes are only
+ * ever in guarded memory, written there from the canary's own segment; what is on the heap is public: the public key,
+ * the message and the signature, which the JDK verifies.
+ */
+final class SigningSubject {
+
+    private static final int KEY = 32;
+    private static final byte[] MESSAGE = "header.payload".getBytes(StandardCharsets.US_ASCII);
+    private static final HexFormat HEX = HexFormat.of();
+    /** PrivateKeyInfo of an Ed25519 seed, before the seed. */
+    private static final byte[] ED25519 = HEX.parseHex("302e020100300506032b657004220420");
+    /** PrivateKeyInfo of a P-256 scalar without its public point (OpenSSL derives it), before the scalar. */
+    private static final byte[] EC = HEX.parseHex("3041020100301306072a8648ce3d020106082a8648ce3d030107042730250201010420");
+    private static final Base64.Encoder B64URL = Base64.getUrlEncoder().withoutPadding();
+
+    private SigningSubject() {
+    }
+
+    static boolean sign(SecretMemory memory, Secret canary, String mode) throws GeneralSecurityException {
+        boolean ed25519 = mode.equals("sign-ed25519") || mode.equals("sign-jwk-ed25519");
+        byte[] prefix = ed25519 ? ED25519 : EC;
+        try (Secret pkcs8 = memory.allocate(prefix.length + KEY, out -> {
+            MemorySegment.copy(MemorySegment.ofArray(prefix), 0, out, 0, prefix.length);
+            copyKey(canary, out, prefix.length);
+        })) {
+            return switch (mode) {
+                case "sign-ed25519" -> signWith(pkcs8, SignatureAlgorithm.EDDSA);
+                case "sign-ec" -> signWith(pkcs8, SignatureAlgorithm.ES256);
+                case "sign-pem" -> {
+                    try (Secret pem = pem(memory, pkcs8)) {
+                        yield signWith(pem, SignatureAlgorithm.ES256);
+                    }
+                }
+                default -> {
+                    PublicKey publicKey;
+                    try (SigningKey key = SigningKey.fromPkcs8(pkcs8)) {
+                        publicKey = key.publicKey();
+                    }
+                    String head = ed25519
+                            ? "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"" + ed25519X(publicKey)
+                            : "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"" + fixed(((ECPublicKey) publicKey).getW()
+                            .getAffineX()) + "\",\"y\":\"" + fixed(((ECPublicKey) publicKey).getW().getAffineY());
+                    try (Secret jwk = jwk(memory, canary, head + "\",\"d\":\"")) {
+                        yield signWith(jwk, ed25519 ? SignatureAlgorithm.EDDSA : SignatureAlgorithm.ES256);
+                    }
+                }
+            };
+        }
+    }
+
+    /** Reads {@code text} as {@link SigningKey} does for {@code algorithm}, signs, and verifies with the JDK. */
+    static boolean signWith(Secret text, SignatureAlgorithm algorithm) throws GeneralSecurityException {
+        boolean jwk = text.withSegment(s -> s.get(JAVA_BYTE, 0) == '{');
+        try (SigningKey key = jwk ? SigningKey.fromJwk(text) : SigningKey.fromPkcs8(text)) {
+            byte[] signature = key.sign(algorithm, MemorySegment.ofArray(MESSAGE));
+            Signature verifier = switch (algorithm) {
+                case PS256 -> {
+                    Signature pss = Signature.getInstance("RSASSA-PSS");
+                    pss.setParameter(new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1));
+                    yield pss;
+                }
+                case ES256 -> Signature.getInstance("SHA256withECDSAinP1363Format");
+                case EDDSA -> Signature.getInstance("Ed25519");
+            };
+            verifier.initVerify(key.publicKey());
+            verifier.update(MESSAGE);
+            return verifier.verify(signature);
+        }
+    }
+
+    private static void copyKey(Secret canary, MemorySegment out, long at) {
+        canary.withSegment(s -> {
+            MemorySegment.copy(s, 0, out, at, KEY);
+            return null;
+        });
+    }
+
+    /** The PKCS#8 as PEM, encoded native to native, in lines of 64. */
+    private static Secret pem(SecretMemory memory, Secret pkcs8) {
+        byte[] begin = "-----BEGIN PRIVATE KEY-----\n".getBytes(StandardCharsets.US_ASCII);
+        byte[] end = "\n-----END PRIVATE KEY-----\n".getBytes(StandardCharsets.US_ASCII);
+        long encoded = (pkcs8.length() + 2) / 3 * 4;
+        long breaks = (encoded - 1) / 64;
+        return memory.allocate(begin.length + encoded + breaks + end.length, out -> pkcs8.withSegment(der -> {
+            MemorySegment.copy(MemorySegment.ofArray(begin), 0, out, 0, begin.length);
+            MemorySegment body = out.asSlice(begin.length, encoded + breaks);
+            long written = 0;
+            long line = 0;
+            for (long i = 0; i < der.byteSize(); i += 3) {
+                long n = Math.min(3, der.byteSize() - i);
+                for (int k = 0; k < 4; k++) {
+                    if (line == 64) {
+                        body.set(JAVA_BYTE, written++, (byte) '\n');
+                        line = 0;
+                    }
+                    body.set(JAVA_BYTE, written++, k <= n ? sextet(der, i, n, k, false) : (byte) '=');
+                    line++;
+                }
+            }
+            MemorySegment.copy(MemorySegment.ofArray(end), 0, out, begin.length + encoded + breaks, end.length);
+            return null;
+        }));
+    }
+
+    /** {@code head} (public), the canary's key as unpadded Base64url (native to native), and {@code "}}. */
+    private static Secret jwk(SecretMemory memory, Secret canary, String head) {
+        byte[] start = head.getBytes(StandardCharsets.US_ASCII);
+        byte[] close = "\"}".getBytes(StandardCharsets.US_ASCII);
+        long encoded = (KEY * 4 + 2) / 3;
+        return memory.allocate(start.length + encoded + close.length, out -> canary.withSegment(s -> {
+            MemorySegment.copy(MemorySegment.ofArray(start), 0, out, 0, start.length);
+            MemorySegment key = s.asSlice(0, KEY);
+            long written = start.length;
+            for (long i = 0; i < KEY; i += 3) {
+                long n = Math.min(3, KEY - i);
+                for (int k = 0; k <= n; k++) {
+                    out.set(JAVA_BYTE, written++, sextet(key, i, n, k, true));
+                }
+            }
+            MemorySegment.copy(MemorySegment.ofArray(close), 0, out, written, close.length);
+            return null;
+        }));
+    }
+
+    /** Character {@code k} of the group of {@code n} bytes at {@code i}: test code, so a table is fine. */
+    private static byte sextet(MemorySegment in, long i, long n, int k, boolean urlSafe) {
+        String table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" + (urlSafe ? "-_" : "+/");
+        int bits = 0;
+        for (int j = 0; j < 3; j++) {
+            bits = bits << 8 | (j < n ? in.get(JAVA_BYTE, i + j) & 0xFF : 0);
+        }
+        return (byte) table.charAt(bits >>> 18 - 6 * k & 0x3F);
+    }
+
+    private static String ed25519X(PublicKey publicKey) {
+        byte[] encoded = publicKey.getEncoded();
+        return B64URL.encodeToString(Arrays.copyOfRange(encoded, encoded.length - KEY, encoded.length));
+    }
+
+    private static String fixed(BigInteger value) {
+        byte[] bytes = value.toByteArray();
+        byte[] out = new byte[KEY];
+        int length = Math.min(bytes.length, KEY);
+        System.arraycopy(bytes, bytes.length - length, out, KEY - length, length);
+        return B64URL.encodeToString(out);
+    }
+}
