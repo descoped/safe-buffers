@@ -1,5 +1,7 @@
 package io.descoped.safe.test;
 
+import io.descoped.safe.Secret;
+import io.descoped.safe.SecretMemory;
 import io.descoped.safe.crypto.AuthenticationException;
 import io.descoped.safe.crypto.XAes256Gcm;
 
@@ -10,11 +12,14 @@ import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Run in a child JVM by {@link SoakTest}: {@code calls} decryptions, half with a tag that verifies and half with one that
- * does not, heap and native, through {@code XAes256Gcm.decryptNotSecret} and {@code XAes256Gcm.decrypt}. It prints
+ * does not, heap and native, through {@code XAes256Gcm.decryptNotSecret} and both {@code XAes256Gcm.decrypt}s (into
+ * native memory, and into a new secret). It prints
  * {@code RSS <calls> <KiB>} ten times along the way, and {@code FAILED <n>} at the end. The heap is fixed by the
  * parent, so the resident size grows only if native memory (the library's or OpenSSL's) does.
  */
@@ -23,14 +28,32 @@ public final class SoakProbe {
     private static final int SIZE = 100_000;
     private static final int SAMPLES = 10;
 
+    /** The kinds of call, taken in turn; {@link #fails(long)} says which of them fail. */
+    private static final int CASES = 8;
+
     private SoakProbe() {
+    }
+
+    /** Whether call {@code i} is one whose tag does not verify. */
+    static boolean fails(long i) {
+        long c = i % CASES;
+        return c == 1 || c == 2 || c == 5 || c == 7;
+    }
+
+    /** The key's bytes: a test key, not a secret. */
+    private static byte[] filled() {
+        byte[] key = new byte[XAes256Gcm.KEY_LENGTH];
+        Arrays.fill(key, (byte) 7);
+        return key;
     }
 
     public static void main(String[] args) throws IOException, InterruptedException {
         long calls = Long.parseLong(args[0]);
-        try (Arena arena = Arena.ofConfined()) {
+        try (Arena arena = Arena.ofConfined();
+             SecretMemory memory = SecretMemory.create(Map.of());
+             Secret secretKey = memory.fromBytes(filled())) {
             MemorySegment key = arena.allocate(XAes256Gcm.KEY_LENGTH);
-            key.fill((byte) 7);
+            MemorySegment.copy(MemorySegment.ofArray(filled()), 0, key, 0, XAes256Gcm.KEY_LENGTH);
             XAes256Gcm.Nonce nonce = XAes256Gcm.nonce();
             MemorySegment nonceBytes = MemorySegment.ofArray(nonce.bytes());
             MemorySegment ciphertext = arena.allocate(SIZE + (long) XAes256Gcm.TAG_LENGTH);
@@ -47,7 +70,7 @@ public final class SoakProbe {
             long failed = 0;
             for (long i = 0; i <= calls; i++) {
                 try {
-                    switch ((int) (i % 6)) {
+                    switch ((int) (i % CASES)) {
                         case 0 -> XAes256Gcm.decryptNotSecret(key, nonceBytes, List.of(), MemorySegment.ofArray(good),
                                 heapOut);
                         case 1 -> XAes256Gcm.decryptNotSecret(key, nonceBytes, List.of(),
@@ -56,7 +79,10 @@ public final class SoakProbe {
                                 MemorySegment.ofArray(badText), heapOut);
                         case 3 -> XAes256Gcm.decryptNotSecret(key, nonceBytes, List.of(), ciphertext, heapOut);
                         case 4 -> XAes256Gcm.decrypt(key, nonceBytes, List.of(), ciphertext, nativeOut);
-                        default -> XAes256Gcm.decrypt(key, nonceBytes, List.of(), nativeBad, nativeOut);
+                        case 5 -> XAes256Gcm.decrypt(key, nonceBytes, List.of(), nativeBad, nativeOut);
+                        // Into a new secret: the slab path, which allocates and, on a failure, frees and wipes
+                        case 6 -> XAes256Gcm.decrypt(memory, secretKey, nonceBytes, List.of(), ciphertext).close();
+                        default -> XAes256Gcm.decrypt(memory, secretKey, nonceBytes, List.of(), nativeBad).close();
                     }
                 } catch (AuthenticationException e) {
                     failed++;
