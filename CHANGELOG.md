@@ -5,7 +5,8 @@
      and whether they need to do anything. Links are absolute, so they work on the release page too. Merge the section
      in a pull request before release:prepare, so the tag holds it. -->
 
-All notable changes. All modules share one version.
+All notable changes. All modules share one version, which follows semantic versioning: a breaking change is listed
+under "Breaking" in its release, with what to do ([versions](https://github.com/descoped/safe-buffers/blob/main/docs/compatibility.md)).
 
 ## 0.1.0
 

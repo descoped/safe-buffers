@@ -23,6 +23,8 @@ try (SecretMemory memory = SecretMemory.create(Map.of());
 - [Using safe-buffers](docs/usage.md): guarded memory, its configuration, the cryptography, TLS, errors, and testing
   your own code with the canary harness.
 - [Security model](docs/security.md): what it protects against, where that ends, and what the tests prove.
+- [Versions, and using it in an application](docs/compatibility.md): what a version promises (semantic versioning),
+  one version per application, configuration, and the locked-memory limit.
 
 > **Status:** 0.1.0 is not released yet.
 

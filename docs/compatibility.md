@@ -1,0 +1,75 @@
+# Versions, and using it in an application
+
+This page says what safe-buffers guarantees, what a version promises, and what an application that uses it,
+directly or through other libraries, must take care of itself.
+
+## What it guarantees
+
+The safety properties in the [security model](security.md) hold whatever the caller does: no public method takes or
+returns secret bytes in a heap array, a `String` or a heap buffer, except the hand-over copies a caller asks for
+(`withBytes`, `withChars`); every failure path wipes what it wrote; no secret is in a message; a decryption that fails
+leaves no plaintext. A heap segment where a secret belongs is refused, not copied.
+
+Only modern cryptography is offered (AES-256-GCM, PBKDF2-HMAC-SHA256 with at least 600,000 iterations, Argon2id,
+SHA-256 and HMAC-SHA256), with minimum parameters it enforces. There are no legacy algorithms, modes or formats, and no
+path for data a user wrote with them: a user that has such data deals with it in its own code.
+
+## What a version promises
+
+Versions follow [semantic versioning](https://semver.org/), counted from 0.1.0. What is covered: the public API (every
+public type and member of the exported packages `io.descoped.safe`, `io.descoped.safe.crypto`, `io.descoped.safe.tls`
+and `io.descoped.safe.test.support`, with its documented behaviour), the configuration keys and their values, and the
+exception types and messages. `io.descoped.safe.internal` is not exported and not covered.
+
+- **Before 1.0.0** (now): a release that breaks any of these raises the minor version (0.1.x to 0.2.0); anything
+  else, a fix or an addition, raises the patch version.
+- **From 1.0.0**: a breaking release raises the major version, an addition the minor version, a fix the patch
+  version.
+
+A breaking change is named in the [CHANGELOG](../CHANGELOG.md), under "Breaking" in that release's section, with what
+to do. Stronger minimums (more iterations, a longer salt) count as breaking. There are no deprecation periods: what
+goes, goes in the release that says so.
+
+## One version per application
+
+A JVM loads one `safe-buffers` jar. Maven chooses it by "nearest wins", not "newest wins": when two libraries depend
+on different versions (secrets-client on one, encryption-util on another, say), the version nearest to the application
+in the dependency tree is used, and a library built against a newer one can then fail at run time with
+`NoSuchMethodError` or `NoClassDefFoundError`. So an application that has safe-buffers through more than one library
+chooses the version itself:
+
+```xml
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>io.descoped.safe</groupId>
+            <artifactId>safe-buffers</artifactId>
+            <version>0.1.0</version>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+```
+
+and lets the build fail where a library needs a newer version than the one chosen, with maven-enforcer-plugin's
+`requireUpperBoundDeps` rule. `safe-buffers-test-support` takes the same version, in test scope.
+
+## Configuration
+
+`SecretMemory.create(configuration)` reads only the map it is given: no system properties, no environment variables,
+no files. It reads `safe.memory.guard` and `safe.memory.lock` ([Using safe-buffers](usage.md#configuration)) and
+ignores every other key, silently, including names that are no longer used. Each library that creates a
+`SecretMemory` decides what map it passes; an application that wants one setting for all of them gives each library
+the same map, or separate maps to keep them apart.
+
+## Locked memory
+
+The locked-memory limit (`RLIMIT_MEMLOCK`, `ulimit -l`) is one per process, shared by every `SecretMemory`, whichever
+library created it. Each `SecretMemory` locks its first slab, at least one page, when it is created, and more as its
+secrets need; reading a channel needs up to 64 KiB more while it runs. Size the limit for all of them together, or,
+accepting swap as a leak path, set `safe.memory.lock=preferred`. safe-buffers never raises or changes the limit
+itself.
+
+## OpenSSL
+
+The cryptography and TLS use the system's OpenSSL 3, which the application's platform provides; Argon2id needs
+OpenSSL 3.2 or later. safe-buffers bundles no native library and does not choose the OpenSSL version.
