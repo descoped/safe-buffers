@@ -6,17 +6,32 @@ system's OpenSSL 3.
 A Java heap holds what it is given until the garbage collector moves or drops it, and a heap dump, a swap file or a
 core dump shows it all. safe-buffers keeps secret values outside the heap, in memory mapped with guard pages, locked
 against swapping, excluded from core dumps and forked children, and readable only inside a callback. The cryptography
-(SHA-256, HMAC-SHA256, PBKDF2, AES-256-GCM) and TLS work on that memory in place, through OpenSSL, so a key, a password
-or a plaintext never needs a heap copy. A canary heap-dump test proves every path.
+(SHA-256 and HMAC-SHA256) and TLS work on that memory in place, through OpenSSL, so a key, a password or a plaintext
+never needs a heap copy. A canary heap-dump test proves every path.
 
-> **Status:** under construction. The code is being extracted from
-> [secrets-client](https://github.com/descoped/secrets-client-project) 3.1.0; 0.1.0 is not released yet.
+```java
+try (SecretMemory memory = SecretMemory.create(Map.of());
+     FileChannel file = FileChannel.open(path);
+     Secret password = memory.read(file, 4096)) {           // straight into guarded memory
+    password.withChars(value -> {                          // a heap copy, wiped when the call returns
+        dataSource.setPassword(value);
+        return null;
+    });
+}                                                          // wiped, unlocked, unmapped
+```
+
+- [Using safe-buffers](docs/usage.md): guarded memory, its configuration, the cryptography, TLS, errors, and testing
+  your own code with the canary harness.
+- [Security model](docs/security.md): what it protects against, where that ends, and what the tests prove.
+
+> **Status:** 0.1.0 is not released yet.
 
 ## Requirements
 
 - Java 25 or later.
 - Linux or macOS, on x86_64 or aarch64.
-- OpenSSL 3 (`libcrypto`, `libssl`): the system's on Linux, Homebrew's `openssl@3` on macOS.
+- OpenSSL 3 (`libcrypto`, `libssl`) for the cryptography and TLS: the system's on Linux, Homebrew's `openssl@3` on
+  macOS.
 - Native access for the module: `--enable-native-access=io.descoped.safe` (on the class path,
   `--enable-native-access=ALL-UNNAMED`).
 
