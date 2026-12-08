@@ -107,6 +107,9 @@ public final class OpenSsl {
     public final MethodHandle cipherCtxFree;
     public final MethodHandle cipherCtxCtrl;
     public final MethodHandle aes256Gcm;
+    /** AES-256 on single blocks, for the key derivation of XAES-256-GCM. */
+    public final MethodHandle aes256Ecb;
+    public final MethodHandle cipherCtxSetPadding;
     public final MethodHandle encryptInit;
     public final MethodHandle encryptUpdate;
     public final MethodHandle encryptFinal;
@@ -213,6 +216,8 @@ public final class OpenSsl {
         cipherCtxCtrl = b.bind("EVP_CIPHER_CTX_ctrl",
                 FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS));
         aes256Gcm = b.bind("EVP_aes_256_gcm", FunctionDescriptor.of(ADDRESS));
+        aes256Ecb = b.bind("EVP_aes_256_ecb", FunctionDescriptor.of(ADDRESS));
+        cipherCtxSetPadding = b.bind("EVP_CIPHER_CTX_set_padding", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT));
         FunctionDescriptor init = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
         FunctionDescriptor update = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT);
         FunctionDescriptor fin = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS);

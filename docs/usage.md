@@ -171,6 +171,28 @@ try (Secret decrypted = Aes256Gcm.decrypt(memory, key, MemorySegment.ofArray(non
   `IllegalArgumentException` instead.
 - Empty plaintext and empty associated data work; inputs of any length are processed in steps.
 
+### Random nonces without a limit: `XAes256Gcm`
+
+XAES-256-GCM ([C2SP](https://c2sp.org/XAES-256-GCM)) is AES-256-GCM with a 24-byte random nonce. From the key and the
+first half of the nonce it derives a key for that message alone, then encrypts with AES-256-GCM under it and the
+second half of the nonce. One key can then encrypt any practical number of messages with random nonces, without
+AES-256-GCM's limit of 2<sup>32</sup>. The API is `Aes256Gcm`'s: `XAes256Gcm.nonce()`, `encrypt`, and `decrypt` into
+native memory or a new `Secret`, with the same rules for nonces, failures and overlapping output. The ciphertext is
+the ciphertext and then the 16-byte tag. The derived key, and the values it comes from, exist only in native memory
+the call owns and are wiped before it returns or throws.
+
+```java
+XAes256Gcm.Nonce nonce = XAes256Gcm.nonce();                                 // 24 bytes, store them with it
+key.withSegment(k -> plaintext.withSegment(p -> {
+    XAes256Gcm.encrypt(k, nonce, aad, p, MemorySegment.ofArray(ciphertext));
+    return null;
+}));
+try (Secret decrypted = XAes256Gcm.decrypt(memory, key, MemorySegment.ofArray(nonce.bytes()), aad,
+        MemorySegment.ofArray(ciphertext))) {
+    // the plaintext, in guarded memory
+}
+```
+
 ### Keys from passwords: `Pbkdf2` and `Argon2id`
 
 Both take the password in a `Secret` (or a native segment) and a salt that is not secret, and derive the key straight

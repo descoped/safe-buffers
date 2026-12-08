@@ -9,13 +9,10 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static io.descoped.safe.internal.OpenSsl.call;
-import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 
 /**
@@ -81,7 +78,16 @@ public final class Aes256Gcm {
     public static void encrypt(MemorySegment key, Nonce nonce, List<MemorySegment> associatedData,
                                MemorySegment plaintext, MemorySegment out) {
         Objects.requireNonNull(nonce, "nonce");
-        nonce.spend();
+        nonce.once.spend();
+        seal(key, nonce.once.segment(), associatedData, plaintext, out);
+    }
+
+    /**
+     * {@link #encrypt} with the {@value #NONCE_LENGTH}-byte {@code iv} given, for XAES-256-GCM, which derives it.
+     * The caller guarantees that {@code iv} is never used twice with {@code key}.
+     */
+    static void seal(MemorySegment key, MemorySegment iv, List<MemorySegment> associatedData,
+                     MemorySegment plaintext, MemorySegment out) {
         checkKey(key);
         checkAssociatedData(associatedData);
         Objects.requireNonNull(plaintext, "plaintext");
@@ -93,10 +99,12 @@ public final class Aes256Gcm {
         MemorySegment ctx = newContext(ssl);
         boolean done = false;
         try (Arena arena = Arena.ofConfined()) {
-            MemorySegment iv = arena.allocateFrom(JAVA_BYTE, nonce.value);
+            MemorySegment nativeIv = arena.allocate(NONCE_LENGTH);
+            MemorySegment.copy(iv, 0, nativeIv, 0, NONCE_LENGTH);
             MemorySegment outLength = arena.allocate(JAVA_INT);
             MemorySegment cipher = call(() -> (MemorySegment) ssl.aes256Gcm.invokeExact());
-            check(ssl, call(() -> (int) ssl.encryptInit.invokeExact(ctx, cipher, MemorySegment.NULL, key, iv)),
+            check(ssl, call(() -> (int) ssl.encryptInit.invokeExact(ctx, cipher, MemorySegment.NULL, key,
+                            nativeIv)),
                     "initialise");
             for (MemorySegment data : associatedData) {
                 update(ssl, ssl.encryptUpdate, ssl.encryptUpdateCritical, ctx, MemorySegment.NULL, data, outLength);
@@ -210,7 +218,7 @@ public final class Aes256Gcm {
     }
 
     /** Everything a call reads besides the nonce, which it copies first. */
-    private static List<MemorySegment> read(MemorySegment key, MemorySegment input,
+    static List<MemorySegment> read(MemorySegment key, MemorySegment input,
                                             List<MemorySegment> associatedData) {
         List<MemorySegment> read = new ArrayList<>(associatedData.size() + 2);
         read.add(key);
@@ -219,7 +227,7 @@ public final class Aes256Gcm {
         return read;
     }
 
-    private static long plaintextLength(MemorySegment ciphertext) {
+    static long plaintextLength(MemorySegment ciphertext) {
         Objects.requireNonNull(ciphertext, "ciphertext");
         if (ciphertext.byteSize() < TAG_LENGTH) {
             throw new IllegalArgumentException("The ciphertext is shorter than its " + TAG_LENGTH + "-byte tag");
@@ -227,14 +235,14 @@ public final class Aes256Gcm {
         return ciphertext.byteSize() - TAG_LENGTH;
     }
 
-    private static void checkKey(MemorySegment key) {
+    static void checkKey(MemorySegment key) {
         Segments.secret(key, "key");
         if (key.byteSize() != KEY_LENGTH) {
             throw new IllegalArgumentException("An AES-256 key is " + KEY_LENGTH + " bytes, not " + key.byteSize());
         }
     }
 
-    private static void checkAssociatedData(List<MemorySegment> associatedData) {
+    static void checkAssociatedData(List<MemorySegment> associatedData) {
         Objects.requireNonNull(associatedData, "associatedData");
         for (MemorySegment data : associatedData) {
             Objects.requireNonNull(data, "associatedData");
@@ -292,11 +300,10 @@ public final class Aes256Gcm {
      */
     public static final class Nonce {
 
-        private final byte[] value;
-        private final AtomicBoolean spent = new AtomicBoolean();
+        private final OnceBytes once;
 
         private Nonce(byte[] value) {
-            this.value = value;
+            this.once = new OnceBytes(value, "a GCM nonce is used once");
         }
 
         /**
@@ -305,7 +312,7 @@ public final class Aes256Gcm {
          * @return {@value #NONCE_LENGTH} bytes
          */
         public byte[] bytes() {
-            return value.clone();
+            return once.bytes();
         }
 
         /**
@@ -315,8 +322,7 @@ public final class Aes256Gcm {
          * @throws IllegalArgumentException if {@code out} is too short or read-only
          */
         public void copyTo(MemorySegment out) {
-            Segments.writable(out, "output", NONCE_LENGTH);
-            MemorySegment.copy(MemorySegment.ofArray(value), 0, out, 0, NONCE_LENGTH);
+            once.copyTo(out);
         }
 
         /**
@@ -325,18 +331,12 @@ public final class Aes256Gcm {
          * @return {@code true} once {@link #encrypt} has been called with it
          */
         public boolean isSpent() {
-            return spent.get();
-        }
-
-        private void spend() {
-            if (!spent.compareAndSet(false, true)) {
-                throw new IllegalStateException("This nonce was used already: a GCM nonce is used once");
-            }
+            return once.isSpent();
         }
 
         @Override
         public String toString() {
-            return "Nonce[" + HexFormat.of().formatHex(value) + (isSpent() ? ", spent" : "") + "]";
+            return "Nonce[" + once + "]";
         }
     }
 }
