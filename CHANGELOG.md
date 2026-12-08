@@ -9,5 +9,13 @@ All notable changes. All modules share one version.
 
 ## 0.1.0
 
-Not released yet. The first release: guarded memory, the cryptography and TLS that work on it, and the canary
-heap-dump harness, extracted from [secrets-client](https://github.com/descoped/secrets-client-project) 3.1.0.
+Not released yet. The first release.
+
+### Highlights
+
+- `SecretMemory` and `Secret`: secret values in guarded native memory, with guard pages, `mlock`, no access outside a
+  callback, and on Linux no core dumps, nothing in a forked child, and `memfd_secret` memory where the kernel offers
+  it. Needs `--enable-native-access=io.descoped.safe`.
+- `io.descoped.safe.crypto.Sha256`: SHA-256 and HMAC-SHA256 through OpenSSL, on keys and messages in guarded memory.
+- `io.descoped.safe.tls`: a TLS client through OpenSSL on memory buffers, so plaintext never passes through the heap.
+- `safe-buffers-test-support`: the canary heap-dump harness, to prove that your own code keeps a secret off the heap.

@@ -1,0 +1,72 @@
+# Security model
+
+What safe-buffers protects, where its protection ends, and what it needs from the platform. To report a
+vulnerability, see [SECURITY.md](../SECURITY.md).
+
+## The promise
+
+A secret in a `Secret` is never on the Java heap. It is in guarded native memory and leaves it only when the caller
+asks for a heap copy (`withBytes`, `withChars`), which is wiped when the callback returns. The cryptography and TLS
+work on it in place: OpenSSL reads keys and messages where they are, and encrypts and decrypts straight out of and
+into the caller's guarded buffers. Values never appear in an exception message, a `toString`, a cause chain or a log.
+
+## What it protects against
+
+Threat | Protection
+---|---
+A heap dump (`jmap`, `-XX:+HeapDumpOnOutOfMemoryError`, a diagnostic agent) | The value is never on the heap, so it is not in the dump. Proven by the canary tests (below).
+The garbage collector leaving copies of moved objects behind | Off-heap memory is never moved or copied by the collector.
+Swap | Pages are locked with `mlock`; by default, memory that cannot be locked is an error (`secrets.memory.lock=required`).
+Core dumps (Linux) | `MADV_DONTDUMP`.
+A forked child process (Linux) | `MADV_WIPEONFORK`, or `MADV_DONTFORK` for `memfd_secret` memory.
+The kernel reading the pages by accident, or through its direct map (Linux 5.14+) | `memfd_secret` where the kernel offers it: the pages are removed from the kernel's direct map.
+A read or write past the end of a slab | Guard pages before and after each slab fault. Values in the same slab are not separated from each other by guard pages.
+Code touching a value outside its use | Slab pages are `PROT_NONE` except while a value on them is read, written or wiped.
+A value left behind after use | Wiped when its `Secret` is closed, when the memory is closed, or, if it was never closed, when the garbage collector finds it unreachable (logged).
+The JDK's TLS copying plaintext through heap arrays | TLS through the system's OpenSSL 3 instead of `SSLEngine`; heap buffers are refused.
+The JDK's `MessageDigest` and `Mac` copying keys and messages to the heap | SHA-256 and HMAC-SHA256 through OpenSSL's `libcrypto`.
+The JDK's charset decoders keeping heap buffers | `withChars` and `fromChars` encode and decode UTF-8 themselves, strictly.
+A secret in an error | Messages say what failed, never a value.
+
+## Where it ends
+
+- **The hand-over.** `withBytes` and `withChars` give the caller a heap copy, wiped when the callback returns.
+  `withSegment` gives the value itself, with no copy. Whatever the caller does inside the callback is outside the
+  library: a copy it keeps, a `String` it makes (`withChars(String::new)`), or a library it passes the value to that
+  keeps one. Prefer `withSegment`, or a short `withChars` that hands the array to an API that does not keep it.
+- **Code running in the process.** An attacker who can run code in the JVM, attach a debugger or agent, or read the
+  process's memory as its user or as root can read a value while it is mapped. Guarded memory makes accidents and
+  dumps safe. It is not a sandbox against code that already runs inside the process.
+- **Transient copies outside the heap.** While a value is used, it passes through CPU registers and native stack
+  frames, which are not wiped. While a TLS record is decrypted, its plaintext is in OpenSSL's own buffers: native
+  memory, cleared by OpenSSL once handed over and when the session is freed (`SSL_OP_CLEANSE_PLAINTEXT`).
+- **Side channels** such as Spectre-class attacks are out of scope.
+- **Without `memfd_secret`,** the pages are locked, guarded and kept out of dumps, but remain in the kernel's direct
+  map. `SecretMemory.isHiddenFromKernel()` tells which, and a fallback is logged once.
+- **`secrets.memory.guard=off`** turns all of this off. It is meant for tests.
+
+## What the platform must provide
+
+- **Native access** for `io.descoped.safe` (`--enable-native-access=io.descoped.safe`, or `ALL-UNNAMED` on the class
+  path). Without it, guarded memory refuses to start rather than run unguarded.
+- **Linux or macOS, on x86_64 or aarch64.** Elsewhere guarded memory refuses.
+- **OpenSSL 3** for the cryptography and TLS.
+- **A locked-memory limit** large enough for the secrets in use.
+- **A seccomp profile**, if any, that allows the calls guarded memory makes ([Using safe-buffers](usage.md#configuration)).
+
+## What the canary tests prove
+
+Every public path that handles secret bytes has a canary test: guarded memory written and read, a channel read into
+guarded memory, an open secret, the hand-over copies, SHA-256 and HMAC-SHA256 with the canary as key and message, and
+TLS in both directions. A child JVM gets a random 48-character canary only through that path, uses it, checksums it
+in place to show it really read it, closes everything and dumps its whole heap, unreachable objects included. The test
+fails if the dump holds a copy of the canary in ASCII or UTF-8, UTF-16 (either byte order), hex (lower or upper case),
+Base64 or Base64url (at each of its three alignments). Each encoded form is searched for three 24-byte windows of it,
+at its start, middle and end, so a copy of most of the canary is found as well as a whole one. The harness proves
+itself too: a canary kept on the heap is found in each encoding.
+
+What the tests prove: no copy on the Java heap, the part of memory a heap dump, the garbage collector or a heap
+inspector reaches. What they do not prove: anything about native memory outside guarded memory (OpenSSL's buffers,
+the stack), which a heap dump does not contain. They run with the build's JDK and its default garbage collector, on
+macOS and on Linux; another JDK or collector is covered by the design (the value never enters the heap), not by a
+test.

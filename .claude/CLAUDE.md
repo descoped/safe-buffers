@@ -5,21 +5,19 @@ Guidance for Claude Code in this repository.
 ## What this is
 
 safe-buffers: secrets in guarded native memory, never on the Java heap, and the cryptography and TLS that work on them
-through the system's OpenSSL 3. One Maven reactor, group `io.descoped.safe`, owned by Descoped. Its users are
-[secrets-client](https://github.com/descoped/secrets-client-project), encryption-util and data-collector; the library
-is designed for any user, never for one caller. `README.md` is the short introduction; `docs/` is for the user
-documentation. Both must stay true when behaviour changes. The release procedure is the owner's, kept privately
+through the system's OpenSSL 3. One Maven reactor, group `io.descoped.safe`, owned by Descoped. The library is
+designed for any user, never for one caller. `README.md` is the short introduction; `docs/` is the user
+documentation (`usage.md`, `security.md`). Both must stay true when behaviour changes. The release procedure is the owner's, kept privately
 outside this repository, as are plans and work notes: the repository holds only what a user or contributor needs.
 
 | Module | JPMS module | Role |
 |---|---|---|
 | `safe-buffers-project` (root) | n/a | parent and aggregator, published as the parent POM |
-| `safe-buffers` | `io.descoped.safe` | `Secret`, `SecretMemory` and `SafeBuffersException` (`io.descoped.safe`); SHA-256, HMAC-SHA256, PBKDF2 and AES-256-GCM (`io.descoped.safe.crypto`); TLS through OpenSSL (`io.descoped.safe.tls`); the slabs, libc, the OpenSSL binding and UTF-8 in `io.descoped.safe.internal`, exported to no module |
-| `safe-buffers-test-support` | `io.descoped.safe.test.support` | the canary heap-dump harness (`HeapCanary`, `HeapDump`), published for users' test scope |
+| `safe-buffers` | `io.descoped.safe` | `Secret`, `SecretMemory`, `Utf8` and `SafeBuffersException` (`io.descoped.safe`); SHA-256 and HMAC-SHA256 (`io.descoped.safe.crypto`); TLS through OpenSSL (`io.descoped.safe.tls`); the slabs, libc, the OpenSSL binding and UTF-8 in `io.descoped.safe.internal`, exported to no module |
+| `safe-buffers-test-support` | `io.descoped.safe.test.support` | the canary heap-dump harness (`HeapCanary`, `HeapDump`, `CanaryScan`), published for users' test scope |
 | `safe-buffers-coverage` | n/a | one JaCoCo report over every module, for SonarCloud; never published |
 
-The code came from secrets-client 3.1.0 (`descoped/secrets-client-project` at `a4ee4b6`), where it was
-`io.descoped.secrets.api`. 0.1.0 is the first release.
+0.1.0 is the first release.
 
 ## Invariants (never violate)
 
