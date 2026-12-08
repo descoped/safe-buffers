@@ -254,7 +254,7 @@ class SigningKeyTest {
     }
 
     private void readPkcs8(byte[] encoded) {
-        try (SigningKey _ = pkcs8(encoded)) {
+        try (var _ = pkcs8(encoded)) {
             fail("read");
         }
     }
@@ -450,7 +450,7 @@ class SigningKeyTest {
     }
 
     private void readJwk(String json) {
-        try (SigningKey _ = jwk(json)) {
+        try (var _ = jwk(json)) {
             fail("read");
         }
     }
