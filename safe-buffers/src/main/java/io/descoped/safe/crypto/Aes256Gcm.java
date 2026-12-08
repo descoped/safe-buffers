@@ -42,6 +42,8 @@ public final class Aes256Gcm {
 
     private static final long CHUNK = 1L << 30;
     private static final long HEAP_CHUNK = 1L << 20;
+    /** The native buffer a check of the tag alone decrypts through. */
+    private static final long SINK = 1L << 16;
 
     private Aes256Gcm() {
     }
@@ -155,10 +157,20 @@ public final class Aes256Gcm {
         Segments.secret(out, Segments.OUTPUT);
         Segments.writable(out, Segments.OUTPUT, length);
         Segments.separate(out.asSlice(0, length), Segments.OUTPUT, read(key, ciphertext, associatedData));
+        open(key, nonce, associatedData, ciphertext, out.asSlice(0, length));
+    }
+
+    /**
+     * {@link #decrypt(MemorySegment, MemorySegment, List, MemorySegment, MemorySegment)} after its checks, into
+     * {@code plaintext} (exactly the plaintext's length, native or heap), zeroed unless the tag verifies; or, with
+     * {@code null}, only whether the tag verifies: the plaintext goes through a small native buffer, wiped after.
+     */
+    static void open(MemorySegment key, MemorySegment nonce, List<MemorySegment> associatedData,
+                     MemorySegment ciphertext, MemorySegment plaintext) {
+        long length = ciphertext.byteSize() - TAG_LENGTH;
         OpenSsl ssl = OpenSsl.get();
         ssl.clearErrors();
         MemorySegment ctx = newContext(ssl);
-        MemorySegment plaintext = out.asSlice(0, length);
         boolean verified = false;
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment iv = arena.allocate(NONCE_LENGTH);
@@ -172,8 +184,12 @@ public final class Aes256Gcm {
             for (MemorySegment data : associatedData) {
                 update(ssl, ssl.decryptUpdate, ssl.decryptUpdateCritical, ctx, MemorySegment.NULL, data, outLength);
             }
-            update(ssl, ssl.decryptUpdate, ssl.decryptUpdateCritical, ctx, plaintext, ciphertext.asSlice(0, length),
-                    outLength);
+            if (plaintext != null) {
+                update(ssl, ssl.decryptUpdate, ssl.decryptUpdateCritical, ctx, plaintext,
+                        ciphertext.asSlice(0, length), outLength);
+            } else {
+                discard(ssl, ctx, ciphertext.asSlice(0, length), arena.allocate(SINK), outLength);
+            }
             check(ssl, call(() -> (int) ssl.cipherCtxCtrl.invokeExact(ctx, OpenSsl.EVP_CTRL_GCM_SET_TAG, TAG_LENGTH,
                     tag)), "set the tag");
             MemorySegment rest = arena.allocate(TAG_LENGTH);
@@ -185,7 +201,7 @@ public final class Aes256Gcm {
             verified = true;
         } finally {
             freeContext(ssl, ctx);
-            if (!verified) {
+            if (!verified && plaintext != null) {
                 plaintext.fill((byte) 0);
             }
         }
@@ -284,6 +300,23 @@ public final class Aes256Gcm {
                 throw new SafeBuffersException("AES-256-GCM wrote " + outLength.get(JAVA_INT, 0) + " bytes for "
                         + length);
             }
+        }
+    }
+
+    /** Decrypts {@code in} through {@code sink}, a chunk at a time, keeping nothing: for the tag only. */
+    private static void discard(OpenSsl ssl, MemorySegment ctx, MemorySegment in, MemorySegment sink,
+                                MemorySegment outLength) {
+        MethodHandle handle = in.isNative() ? ssl.decryptUpdate : ssl.decryptUpdateCritical;
+        try {
+            for (long at = 0; at < in.byteSize(); at += SINK) {
+                long size = Math.min(SINK, in.byteSize() - at);
+                MemorySegment from = in.asSlice(at, size);
+                MemorySegment to = sink.asSlice(0, size);
+                int length = (int) size;
+                check(ssl, call(() -> (int) handle.invokeExact(ctx, to, outLength, from, length)), "process the data");
+            }
+        } finally {
+            sink.fill((byte) 0);
         }
     }
 

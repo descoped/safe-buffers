@@ -15,6 +15,7 @@ import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +75,15 @@ public final class CryptoSubject {
                         System.out.println("XAES " + xaesRoundTrip(memory, key, plaintext));
                     }
                 }
+                case "xaes-not-secret" -> {
+                    // The first 32 bytes of the canary as the key, decrypting data that is not secret into the heap.
+                    try (Secret key = memory.allocate(XAes256Gcm.KEY_LENGTH, out -> canary.withSegment(s -> {
+                        MemorySegment.copy(s, 0, out, 0, XAes256Gcm.KEY_LENGTH);
+                        return null;
+                    }))) {
+                        System.out.println("XAES " + notSecretRoundTrip(key));
+                    }
+                }
                 case "pbkdf2" -> {
                     try (Secret key = Pbkdf2.derive(memory, canary, MemorySegment.ofArray(salt),
                             Pbkdf2.MIN_ITERATIONS, 32)) {
@@ -123,6 +133,23 @@ public final class CryptoSubject {
                 MemorySegment.ofArray(ciphertext))) {
             return decrypted.contentEquals(plaintext);
         }
+    }
+
+    /** A document that is not secret, encrypted and decrypted with {@link XAes256Gcm#decryptNotSecret}. */
+    private static boolean notSecretRoundTrip(Secret key) {
+        XAes256Gcm.Nonce nonce = XAes256Gcm.nonce();
+        System.out.println("NONCE " + HexFormat.of().formatHex(nonce.bytes()));
+        byte[] document = new byte[100_000];
+        RandomBytes.fill(MemorySegment.ofArray(document));
+        byte[] ciphertext = new byte[document.length + XAes256Gcm.TAG_LENGTH];
+        byte[] decrypted = new byte[document.length];
+        key.withSegment(k -> {
+            XAes256Gcm.encrypt(k, nonce, List.of(), MemorySegment.ofArray(document), MemorySegment.ofArray(ciphertext));
+            XAes256Gcm.decryptNotSecret(k, MemorySegment.ofArray(nonce.bytes()), List.of(),
+                    MemorySegment.ofArray(ciphertext), MemorySegment.ofArray(decrypted));
+            return null;
+        });
+        return Arrays.equals(document, decrypted);
     }
 
     private static Secret readGuarded(SecretMemory memory, Path file) throws IOException {

@@ -60,8 +60,18 @@ class CryptoCanaryTest {
 
     @Test
     void xaesGcmKeepsTheKeyAndWhatItDerivesOffTheHeap() throws Exception {
+        assertDerivedValuesStayOffTheHeap("xaes-key");
+    }
+
+    /** Decrypting data that is not secret into the heap keeps the key, and what it derives, off it all the same. */
+    @Test
+    void xaesGcmForDataThatIsNotSecretKeepsTheKeyOffTheHeap() throws Exception {
+        assertDerivedValuesStayOffTheHeap("xaes-not-secret");
+    }
+
+    private void assertDerivedValuesStayOffTheHeap(String mode) throws Exception {
         HeapCanary canary = HeapCanary.create(dir);
-        HeapCanary.Run run = canary.run(SUBJECT, "xaes-key").assertClean();
+        HeapCanary.Run run = canary.run(SUBJECT, mode).assertClean();
         assertTrue(run.output().contains("XAES true"), run.output());
         byte[] key = Arrays.copyOf(Files.readAllBytes(canary.file()), 32);
         byte[] nonce = HexFormat.of().parseHex(run.output().lines()
