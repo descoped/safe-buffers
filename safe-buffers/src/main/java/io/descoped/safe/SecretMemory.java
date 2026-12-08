@@ -60,14 +60,14 @@ public final class SecretMemory implements AutoCloseable {
      * {@code on} (the default) for guarded memory, {@code off} for plain off-heap memory, which is still wiped but has
      * no guard pages, locking or access control and needs no native access. {@code off} is meant for tests.
      */
-    public static final String GUARD_KEY = "secrets.memory.guard";
+    public static final String GUARD_KEY = "safe.memory.guard";
 
     /**
      * {@code required} (the default): memory that cannot be locked is an error. {@code preferred}: it is used unlocked,
      * and that is logged once. Locking fails when the process is over its locked-memory limit
      * ({@code RLIMIT_MEMLOCK}; {@code ulimit -l}, {@code docker run --ulimit memlock=...}).
      */
-    public static final String LOCK_KEY = "secrets.memory.lock";
+    public static final String LOCK_KEY = "safe.memory.lock";
 
     /** Frees what was never closed: memory here, and {@link Secret}s. */
     static final Cleaner CLEANER = Cleaner.create();

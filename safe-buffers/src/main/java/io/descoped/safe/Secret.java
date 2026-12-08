@@ -79,7 +79,7 @@ public final class Secret implements AutoCloseable {
     /**
      * Applies {@code action} to the value itself: a read-only segment, valid only during the call. With guarded
      * memory, using it after the call or from another thread fails (and the pages are no longer even readable); with
-     * {@code secrets.memory.guard=off} that is not enforced.
+     * {@code safe.memory.guard=off} that is not enforced.
      *
      * @param action uses the value
      * @param <R>    what {@code action} returns
