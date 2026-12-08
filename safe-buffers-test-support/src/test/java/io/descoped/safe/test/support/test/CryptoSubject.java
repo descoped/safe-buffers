@@ -105,7 +105,8 @@ public final class CryptoSubject {
                 case "sign-rsa" -> {
                     // The key is the test's RSA key, in a second file: its private values are what the dump must lack
                     try (Secret pkcs8 = readGuarded(memory, Path.of(args[3]))) {
-                        System.out.println("SIGNED " + SigningSubject.signWith(pkcs8, SignatureAlgorithm.PS256));
+                        System.out.println("SIGNED " + (SigningSubject.signWith(pkcs8, SignatureAlgorithm.PS256)
+                                && SigningSubject.signWith(pkcs8, SignatureAlgorithm.RS256)));
                     }
                 }
                 default -> throw new IllegalArgumentException(mode);

@@ -8,7 +8,7 @@
  *     <li>{@link io.descoped.safe.crypto.Aes256Gcm}: AES-256-GCM, with nonces only the library makes;</li>
  *     <li>{@link io.descoped.safe.crypto.XAes256Gcm}: XAES-256-GCM, with 24-byte random nonces;</li>
  *     <li>{@link io.descoped.safe.crypto.SigningKey}: private keys that sign in OpenSSL's memory, read from a
- *     secret or generated, with the {@link io.descoped.safe.crypto.SignatureAlgorithm}s PS256, ES256 and
+ *     secret or generated, with the {@link io.descoped.safe.crypto.SignatureAlgorithm}s PS256, RS256, ES256 and
  *     EdDSA;</li>
  *     <li>{@link io.descoped.safe.crypto.Pbkdf2} and {@link io.descoped.safe.crypto.Argon2id}: keys from
  *     passwords;</li>
