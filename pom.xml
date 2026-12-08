@@ -13,7 +13,7 @@
     <description>Secrets in guarded native memory, never on the Java heap, and the cryptography and TLS that work on
         them through the system's OpenSSL 3.
     </description>
-    <url>https://github.com/descoped/safe-buffers</url>
+    <url>https://github.com/descoped/safe-buffers-project</url>
     <inceptionYear>2026</inceptionYear>
 
     <organization>
@@ -64,9 +64,9 @@
 
     <!-- The modules live in this repository: their url and scm are the project's, not <url>/<artifactId>. -->
     <scm child.scm.connection.inherit.append.path="false" child.scm.developerConnection.inherit.append.path="false" child.scm.url.inherit.append.path="false">
-        <connection>scm:git:git://github.com/descoped/safe-buffers.git</connection>
-        <developerConnection>scm:git:git@github.com:descoped/safe-buffers.git</developerConnection>
-        <url>https://github.com/descoped/safe-buffers</url>
+        <connection>scm:git:git://github.com/descoped/safe-buffers-project.git</connection>
+        <developerConnection>scm:git:git@github.com:descoped/safe-buffers-project.git</developerConnection>
+        <url>https://github.com/descoped/safe-buffers-project</url>
         <tag>HEAD</tag>
     </scm>
 

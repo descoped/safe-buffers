@@ -6,7 +6,7 @@ privately.
 ## Reporting
 
 Use GitHub's private vulnerability reporting:
-[Report a vulnerability](https://github.com/descoped/safe-buffers/security/advisories/new). Do not open a public
+[Report a vulnerability](https://github.com/descoped/safe-buffers-project/security/advisories/new). Do not open a public
 issue or pull request for it.
 
 Include the version, the platform (OS, architecture, OpenSSL version), what a secret could leak to, and how to
