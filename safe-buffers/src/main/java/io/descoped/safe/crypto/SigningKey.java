@@ -36,11 +36,10 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  * }</pre>
  *
  * <p>The keys are modern ones only: RSA of 2048 to 16384 bits (PS256), EC on P-256 (ES256) and Ed25519 (EdDSA). The
- * key is held as an OpenSSL {@code EVP_PKEY}. Its private values are in OpenSSL's secure heap, which this class sets
- * up on first use where the process has none yet: locked memory, with guard pages, cleared when it is freed. If the
- * secure heap cannot be had (a limit on locked memory) or is full, OpenSSL keeps them in its ordinary memory, still
- * off the Java heap, and clears them when the key is freed. Some values OpenSSL derives for speed, such as RSA's
- * Montgomery contexts, are in its ordinary memory either way.
+ * key is held as an OpenSSL {@code EVP_PKEY}, in OpenSSL's native memory: off the Java heap, and cleared by OpenSSL
+ * when the key is freed, but not in guarded memory, so not locked against swapping nor kept out of a core dump. (This
+ * class does not set up OpenSSL's secure heap: it is one per process, and OpenSSL then takes from it what other calls
+ * need too, such as Argon2id's working memory, which would fail.)
  *
  * <p>A key is checked when it is read: its kind and size, and that its private and public halves belong together.
  * Thread-safe: any number of threads may sign at once, and {@link #close()} waits for signatures in progress. Close a
@@ -83,9 +82,6 @@ public final class SigningKey implements AutoCloseable {
     private static final int EVP_PKEY_ED25519 = 1087;
     private static final int RSA_PKCS1_PSS_PADDING = 6;
     private static final int RSA_PSS_SALTLEN_DIGEST = -1;
-    /** OpenSSL's secure heap: enough for some dozens of keys; beyond it, OpenSSL uses its ordinary memory. */
-    private static final long SECURE_HEAP = 1L << 16;
-    private static final long SECURE_HEAP_MIN = 32;
     private static final int FIELD = 32;
 
     private final Type type;
@@ -143,7 +139,7 @@ public final class SigningKey implements AutoCloseable {
      */
     public static SigningKey fromPkcs8(Secret pkcs8) {
         Objects.requireNonNull(pkcs8, "pkcs8");
-        OpenSsl ssl = ready();
+        OpenSsl ssl = OpenSsl.get();
         return pkcs8.withSegment(text -> {
             if (text.byteSize() > 0 && text.get(JAVA_BYTE, 0) == Der.SEQUENCE) {
                 return load(ssl, text, null, null);
@@ -169,7 +165,7 @@ public final class SigningKey implements AutoCloseable {
      */
     public static SigningKey fromJwk(Secret jwk) {
         Objects.requireNonNull(jwk, "jwk");
-        OpenSsl ssl = ready();
+        OpenSsl ssl = OpenSsl.get();
         return jwk.withSegment(text -> {
             try (Scratch scratch = new Scratch()) {
                 Jwk.Read read = Jwk.read(text, scratch);
@@ -200,7 +196,7 @@ public final class SigningKey implements AutoCloseable {
         if (type == Type.RSA) {
             throw new IllegalArgumentException("RSA keys are read, not generated: generate an EC_P256 or ED25519 key");
         }
-        OpenSsl ssl = ready();
+        OpenSsl ssl = OpenSsl.get();
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment name = arena.allocateFrom(type == Type.EC_P256 ? "EC" : "ED25519");
             MemorySegment ctx = call(() -> (MemorySegment) ssl.pkeyCtxNewFromName.invokeExact(MemorySegment.NULL, name,
@@ -222,33 +218,6 @@ public final class SigningKey implements AutoCloseable {
                     ssl.pkeyCtxFree.invokeExact(ctx);
                     return null;
                 });
-            }
-        }
-    }
-
-    /** OpenSSL, with its secure heap set up if the process has none yet. */
-    private static OpenSsl ready() {
-        OpenSsl ssl = OpenSsl.get();
-        SecureHeap.ensure(ssl);
-        return ssl;
-    }
-
-    /** Sets up OpenSSL's secure heap once; a failure (a limit on locked memory) leaves OpenSSL's ordinary memory. */
-    private static final class SecureHeap {
-        private static boolean tried;
-
-        static synchronized void ensure(OpenSsl ssl) {
-            if (tried) {
-                return;
-            }
-            tried = true;
-            if (call(() -> (int) ssl.secureMallocInitialized.invokeExact()) == 0) {
-                int ok = call(() -> (int) ssl.secureMallocInit.invokeExact(SECURE_HEAP, SECURE_HEAP_MIN));
-                if (ok == 0) {
-                    ssl.clearErrors();
-                    LOG.log(System.Logger.Level.INFO, "OpenSSL's secure heap could not be set up (a limit on locked"
-                            + " memory?); private keys are kept in OpenSSL's ordinary memory, off the Java heap");
-                }
             }
         }
     }

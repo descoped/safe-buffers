@@ -27,7 +27,7 @@ The JDK's TLS copying plaintext through heap arrays | TLS through the system's O
 The JDK's `MessageDigest` and `Mac` copying keys and messages to the heap | SHA-256 and HMAC-SHA256 through OpenSSL's `libcrypto`.
 The JDK's `Cipher`, `PBEKeySpec` and `SecureRandom` holding keys, passwords and plaintext in heap arrays | AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id and random keys through OpenSSL, from and into native memory; a heap segment for a key, a password, a derived key or a decrypted plaintext is refused, except by `XAes256Gcm.decryptNotSecret`, for data the caller says is not secret.
 A GCM nonce used twice, which gives away the authentication key | Encryption takes only a nonce the library made, and only once; there is no way to supply one.
-The JDK's `KeyFactory`, `KeyStore` and `Signature`, and JOSE libraries, keeping private keys in heap objects for as long as they sign | `SigningKey` reads PKCS#8 or a private JWK from a `Secret` straight into OpenSSL, or generates the key there; the key signs in place, in OpenSSL's secure heap, and only the public key, the message and the signature are on the heap.
+The JDK's `KeyFactory`, `KeyStore` and `Signature`, and JOSE libraries, keeping private keys in heap objects for as long as they sign | `SigningKey` reads PKCS#8 or a private JWK from a `Secret` straight into OpenSSL, or generates the key there; the key signs in place, in OpenSSL's native memory, and only the public key, the message and the signature are on the heap.
 Plaintext from a ciphertext that was changed | Decryption leaves no plaintext unless the tag verifies: the output is zeroed, or the new secret is never made, and `AuthenticationException` says nothing about why. `decryptNotSecret` checks the tag before it writes to the heap at all, so no plaintext that has not been verified reaches the heap, as long as the ciphertext does not change during the call.
 The JDK's charset decoders keeping heap buffers | `withChars` and `fromChars` encode and decode UTF-8 themselves, strictly.
 `java.util.Base64` decoding a key stored as text into heap arrays | `SecretBase64` decodes native to native, strictly and in constant time with respect to the characters.
@@ -57,13 +57,12 @@ A secret in an error | Messages say what failed, never a value.
   as soon as the key is derived; while the derivation runs, that memory is not locked against swapping. In the same
   way, what a call derives for its own use, such as XAES-256-GCM's per-message key, is in ordinary native memory the
   call owns, not in guarded memory, and is wiped before the call returns or throws.
-- **Private keys in OpenSSL.** A `SigningKey` is an OpenSSL `EVP_PKEY`, not a `Secret`. Its private values are in
-  OpenSSL's secure heap, which the library sets up on first use if the process has none (64 KiB): locked memory with
-  guard pages, cleared when freed. Where locked memory is limited, or the secure heap is full, OpenSSL keeps them in
-  its ordinary native memory instead, which may be swapped and is in a core dump, and clears them when the key is
-  closed. Some values OpenSSL derives for speed, such as an RSA key's Montgomery contexts (which hold its primes),
-  are in its ordinary memory in any case. While a key is read, its PKCS#8 or JWK form is decoded in ordinary native
-  memory the call owns, and wiped before it returns.
+- **Private keys in OpenSSL.** A `SigningKey` is an OpenSSL `EVP_PKEY`, not a `Secret`: its private values are in
+  OpenSSL's native memory, off the Java heap and cleared by OpenSSL when the key is closed, but not locked against
+  swapping, and in a core dump. The library does not set up OpenSSL's secure heap: there is one per process, and
+  OpenSSL would then take from it what other calls need too, such as Argon2id's working memory, which fails once it is
+  full. While a key is read, its PKCS#8 or JWK form is decoded in native memory the call owns, wiped before it
+  returns; the `Secret` it is read from stays in guarded memory.
 - **Side channels** such as Spectre-class attacks are out of scope.
 - **Without `memfd_secret`,** the pages are locked, guarded and kept out of dumps, but remain in the kernel's direct
   map. `SecretMemory.isHiddenFromKernel()` tells which, and a fallback is logged once.

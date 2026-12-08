@@ -127,9 +127,6 @@ public final class OpenSsl {
     public final MethodHandle errGetError;
     public final MethodHandle errErrorStringN;
     public final MethodHandle errClearError;
-    /** OpenSSL's secure heap (locked, guarded, cleared on free), where it keeps private key values: set up, and whether. */
-    public final MethodHandle secureMallocInit;
-    public final MethodHandle secureMallocInitialized;
     /** Private keys: PKCS#8 in, the key's kind and size, a consistency check, generation, the public key out. */
     public final MethodHandle d2iPkcs8PrivKeyInfo;
     public final MethodHandle pkcs82Pkey;
@@ -267,8 +264,6 @@ public final class OpenSsl {
         errGetError = b.bind("ERR_get_error", FunctionDescriptor.of(JAVA_LONG));
         errErrorStringN = b.bind("ERR_error_string_n", FunctionDescriptor.ofVoid(JAVA_LONG, ADDRESS, JAVA_LONG));
         errClearError = b.bind("ERR_clear_error", FunctionDescriptor.ofVoid());
-        secureMallocInit = b.bind("CRYPTO_secure_malloc_init", FunctionDescriptor.of(JAVA_INT, JAVA_LONG, JAVA_LONG));
-        secureMallocInitialized = b.bind("CRYPTO_secure_malloc_initialized", FunctionDescriptor.of(JAVA_INT));
         d2iPkcs8PrivKeyInfo = b.bind("d2i_PKCS8_PRIV_KEY_INFO",
                 FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, JAVA_LONG));
         pkcs82Pkey = b.bind("EVP_PKCS82PKEY", FunctionDescriptor.of(ADDRESS, ADDRESS));

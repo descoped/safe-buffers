@@ -1,7 +1,9 @@
 package io.descoped.safe.test;
 
+import io.descoped.safe.SafeBuffersException;
 import io.descoped.safe.Secret;
 import io.descoped.safe.SecretMemory;
+import io.descoped.safe.crypto.Argon2id;
 import io.descoped.safe.crypto.SignatureAlgorithm;
 import io.descoped.safe.crypto.SigningKey;
 import org.junit.jupiter.api.AfterEach;
@@ -226,12 +228,22 @@ class SigningKeyTest {
 
     // ------------------------------------------------------------------------------------------------ PKCS#8 refusals
 
+    /** A 1024-bit RSA key, PKCS#8, made once with openssl for this test only: a key too small to be read. */
+    private static final String RSA_1024 = "MIICeAIBADANBgkqhkiG9w0BAQEFAASCAmIwggJeAgEAAoGBAMFO6CYJX5Yj+qYtC2DnoiC4XROX"
+            + "/9ZbHUuoiD+vy/2SVKlB272mmGncOcdSZpdosOHri94aQoIiDHEGsnzYp5QVgI/7pyOEI7YL9ciYafButnFD2Bhm1RSSQ/e8dK0iL5Adi"
+            + "ZaWhxlJKGJjup9PSsw8VItSU+YegaONtHZcSM3zAgMBAAECgYEAmtMiKGTVhCEo/bOSK3kaZ26CTdEt/XdYjWJcTfX1QhDTcgTnhIxMA"
+            + "m16cWRT+uzEzw2jJq6NmkC/Cj+88TVtcUxzIPrpm1zCx94OnYiSukZ4PELt4ixb5yKaB+wLYzfqx6zmeS/73QHfhe+Idm4ZTtPVDzFcHj"
+            + "dcy6ugYchU5fECQQD78qdBaUQk2w0cnUVI5Pa3iRP1z6mFsvyasP4IihUfDI8GHpwvj1CoPWyCGGbk9Ay0E1jZKW1ycidu1ak3JfilAkE"
+            + "AxGrQ7U1hZPhIKzcE1NRP8mmGacr030oMqNKNDMpmDe9HjsKhGZUYYWpGE1ldu3xTpRG6YIex2CANYO9+ZUbQtwJBAJ1wJ3Ynio6hV5Mu"
+            + "79G6SjWscg2kA6HplBIyUbwSVVp+pY1EaYMKwnMvVvQAvaOKobmRcW7ahWsDzIJk/4XXs4UCQHurhcDkZ95bNZWAHtqik3PeXXNfBq9Qw"
+            + "IfLimPzTC6Z6kRI54ZkCeXMNDMaoZnavg/BCcidp6ydAc92++5omCECQQCqJp7cafUjYPKnl3cYWFsRhb9hC4dFEmq/TXvhyAbMG3knnP8"
+            + "//lYBKkDCSWO+4XV+ako4T9fCCRewfW3Fhc+H";
+
     @Test
     void keysOutsideTheModernSetAreRefused() throws GeneralSecurityException {
-        KeyPairGenerator small = KeyPairGenerator.getInstance("RSA");
-        small.initialize(1024);
+        byte[] small = Base64.getDecoder().decode(RSA_1024);
         assertEquals("An RSA key of 2048 to 16384 bits is read, not 1024", assertThrows(IllegalArgumentException.class,
-                () -> pkcs8(small.generateKeyPair().getPrivate().getEncoded())).getMessage());
+                () -> pkcs8(small)).getMessage());
         KeyPairGenerator p384 = KeyPairGenerator.getInstance("EC");
         p384.initialize(new ECGenParameterSpec("secp384r1"));
         assertTrue(assertThrows(IllegalArgumentException.class,
@@ -420,6 +432,23 @@ class SigningKeyTest {
             for (Future<byte[]> signature : threads.invokeAll(tasks)) {
                 assertTrue(verify("SHA256withECDSAinP1363Format", ec.getPublic(), signature.get()));
             }
+        }
+    }
+
+    /**
+     * Reading or generating a key changes nothing for the rest of the process: OpenSSL's state is left as it was, so
+     * Argon2id, which needs megabytes from OpenSSL, still works (where OpenSSL has it, 3.2 or later).
+     */
+    @Test
+    void aKeyLeavesOpenSslAsItWas() {
+        try (SigningKey _ = pkcs8(rsa.getPrivate().getEncoded());
+             SigningKey _ = SigningKey.generate(SigningKey.Type.EC_P256);
+             Secret password = memory.fromBytes(new byte[]{1, 2, 3});
+             Secret key = Argon2id.derive(memory, password, MemorySegment.ofArray(new byte[16]),
+                     Argon2id.Parameters.RECOMMENDED, 32)) {
+            assertEquals(32, key.length());
+        } catch (SafeBuffersException e) {
+            assertTrue(e.getMessage().startsWith("Argon2id needs OpenSSL 3.2 or later"), e.getMessage());
         }
     }
 
