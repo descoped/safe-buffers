@@ -29,6 +29,7 @@ The JDK's `Cipher`, `PBEKeySpec` and `SecureRandom` holding keys, passwords and 
 A GCM nonce used twice, which gives away the authentication key | Encryption takes only a nonce the library made, and only once; there is no way to supply one.
 Plaintext from a ciphertext that was changed | Decryption leaves no plaintext unless the tag verifies: the output is zeroed, or the new secret is never made, and `AuthenticationException` says nothing about why.
 The JDK's charset decoders keeping heap buffers | `withChars` and `fromChars` encode and decode UTF-8 themselves, strictly.
+`java.util.Base64` decoding a key stored as text into heap arrays | `SecretBase64` decodes native to native, strictly and in constant time with respect to the characters.
 A secret in an error | Messages say what failed, never a value.
 
 ## Where it ends

@@ -43,6 +43,7 @@ public final class SecretBase64 {
      * @return the decoded length
      * @throws IllegalArgumentException if {@code encoded} is on the heap, empty, or not a multiple of 4 characters
      *                                  long
+     * @throws NullPointerException     if {@code encoded} is {@code null}
      */
     public static long decodedLength(MemorySegment encoded) {
         checkEncoded(encoded);
@@ -62,6 +63,7 @@ public final class SecretBase64 {
      * @throws IllegalArgumentException if {@code encoded} or {@code out} is on the heap, {@code out} is too short,
      *                                  read-only or overlaps {@code encoded}, or {@code encoded} is not strict Base64
      *                                  in {@code alphabet}
+     * @throws NullPointerException     if an argument is {@code null}
      */
     public static long decode(MemorySegment encoded, Alphabet alphabet, MemorySegment out) {
         Objects.requireNonNull(alphabet, "alphabet");
@@ -84,33 +86,13 @@ public final class SecretBase64 {
         boolean urlSafe = alphabet == Alphabet.URL_SAFE;
         int pad = (int) (encoded.byteSize() / 4 * 3 - decoded);
         long quads = encoded.byteSize() / 4;
-        // Bit 0x40 is set in INVALID and in no character's value; the leftover bits must be zero
+        // Bit 0x40 is set in INVALID and in no character's value, so it marks any invalid character
         int invalid = 0;
-        int leftover = 0;
-        long at = 0;
-        for (long q = 0; q < quads; q++) {
-            long in = q * 4;
-            boolean last = q == quads - 1;
-            int a = value(encoded.get(JAVA_BYTE, in), urlSafe);
-            int b = value(encoded.get(JAVA_BYTE, in + 1), urlSafe);
-            int c = last && pad == 2 ? 0 : value(encoded.get(JAVA_BYTE, in + 2), urlSafe);
-            int d = last && pad >= 1 ? 0 : value(encoded.get(JAVA_BYTE, in + 3), urlSafe);
-            invalid |= a | b | c | d;
-            int bits = (a & 0x3F) << 18 | (b & 0x3F) << 12 | (c & 0x3F) << 6 | (d & 0x3F);
-            written.set(JAVA_BYTE, at++, (byte) (bits >>> 16));
-            if (!last || pad < 2) {
-                written.set(JAVA_BYTE, at++, (byte) (bits >>> 8));
-            }
-            if (!last || pad < 1) {
-                written.set(JAVA_BYTE, at++, (byte) bits);
-            }
-            if (last) {
-                // The canonical form: the bits the padding leaves over are zero
-                leftover |= pad == 2 ? bits & 0xFFFF : 0;
-                leftover |= pad == 1 ? bits & 0xFF : 0;
-            }
+        for (long q = 0; q < quads - 1; q++) {
+            invalid |= quad(encoded, q * 4, urlSafe, 0, written, q * 3);
         }
-        if ((invalid & 0x40 | leftover) != 0) {
+        invalid |= quad(encoded, (quads - 1) * 4, urlSafe, pad, written, (quads - 1) * 3);
+        if ((invalid & 0x40) != 0) {
             written.fill((byte) 0);
             throw new IllegalArgumentException("The text is not strict Base64 in the " + alphabet + " alphabet");
         }
@@ -127,6 +109,7 @@ public final class SecretBase64 {
      * @return the bytes, to close when they are no longer needed
      * @throws IllegalArgumentException as {@link #decode(MemorySegment, Alphabet, MemorySegment)}
      * @throws IllegalStateException    if the memory or the secret is closed
+     * @throws NullPointerException     if an argument is {@code null}
      */
     public static Secret decode(SecretMemory memory, Secret encoded, Alphabet alphabet) {
         Objects.requireNonNull(memory, "memory");
@@ -136,6 +119,25 @@ public final class SecretBase64 {
             long length = decodedLength(text);
             return memory.allocate(length, out -> decode(text, alphabet, out));
         });
+    }
+
+    /**
+     * Decodes the quad at {@code in} into {@code 3 - pad} bytes at {@code at}; the last quad has the padding. It
+     * returns the characters' values OR-ed together, with 0x40 set too where the padding leaves bits that are not
+     * zero (the canonical form).
+     */
+    private static int quad(MemorySegment encoded, long in, boolean urlSafe, int pad, MemorySegment written,
+                            long at) {
+        int a = value(encoded.get(JAVA_BYTE, in), urlSafe);
+        int b = value(encoded.get(JAVA_BYTE, in + 1), urlSafe);
+        int c = pad == 2 ? 0 : value(encoded.get(JAVA_BYTE, in + 2), urlSafe);
+        int d = pad >= 1 ? 0 : value(encoded.get(JAVA_BYTE, in + 3), urlSafe);
+        int bits = (a & 0x3F) << 18 | (b & 0x3F) << 12 | (c & 0x3F) << 6 | (d & 0x3F);
+        for (int i = 0; i < 3 - pad; i++) {
+            written.set(JAVA_BYTE, at + i, (byte) (bits >>> 16 - 8 * i));
+        }
+        int leftover = bits & 0xFFFF >>> 8 * (2 - pad);
+        return a | b | c | d | eq(leftover, 0) ^ 0xFF;
     }
 
     private static void checkEncoded(MemorySegment encoded) {
@@ -154,9 +156,10 @@ public final class SecretBase64 {
     /** 0, 1 or 2: the padding at the end; {@code x=} after {@code ==} is not padding, and the decoding refuses it. */
     private static int padding(MemorySegment encoded) {
         long length = encoded.byteSize();
-        boolean lastPad = encoded.get(JAVA_BYTE, length - 1) == PAD;
-        boolean secondPad = encoded.get(JAVA_BYTE, length - 2) == PAD;
-        return lastPad ? (secondPad ? 2 : 1) : 0;
+        if (encoded.get(JAVA_BYTE, length - 1) != PAD) {
+            return 0;
+        }
+        return encoded.get(JAVA_BYTE, length - 2) == PAD ? 2 : 1;
     }
 
     /**
@@ -178,16 +181,13 @@ public final class SecretBase64 {
         return ((0 - (x ^ y)) >> 8 & 0xFF) ^ 0xFF;
     }
 
-    /** 0xFF if {@code x > y}, else 0; both from 0 to 255. */
-    private static int gt(int x, int y) {
-        return (y - x) >> 8 & 0xFF;
-    }
-
+    /** 0xFF if {@code x >= y}, else 0; both from 0 to 255. */
     private static int ge(int x, int y) {
-        return gt(y, x) ^ 0xFF;
+        return ((x - y) >> 8 & 0xFF) ^ 0xFF;
     }
 
+    /** 0xFF if {@code x <= y}, else 0; both from 0 to 255. */
     private static int le(int x, int y) {
-        return ge(y, x);
+        return ((y - x) >> 8 & 0xFF) ^ 0xFF;
     }
 }

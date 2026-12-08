@@ -22,7 +22,6 @@ import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -63,7 +62,9 @@ class SecretBase64Test {
             return false;
         } catch (IllegalArgumentException e) {
             String message = e.getMessage();
-            assertFalse(message.contains(new String(text, StandardCharsets.ISO_8859_1)) && text.length > 3, message);
+            assertTrue(message.equals("The text is not strict Base64 in the " + alphabet + " alphabet")
+                    || message.equals("Base64 text is a non-zero multiple of 4 characters long, not " + text.length),
+                    message);
             return true;
         }
     }
@@ -127,9 +128,10 @@ class SecretBase64Test {
             "Zh==", "Zm9=", "Zm8B", // fine at their length, but Zh== and Zm9= leave bits set
             " Zg=", "Zg==\n", "Zm9v\r\n", "Zm 9", "Zm9v\tZm9v", "Zm9v\u0000"}) // whitespace and control characters
     void malformedTextIsRefused(String text) {
-        boolean canonicalElsewhere = text.equals("Zm8B");
+        // Zm8B is the one valid text in the list, next to the two that differ from it only in their leftover bits
+        boolean valid = text.equals("Zm8B");
         for (Alphabet alphabet : Alphabet.values()) {
-            assertEquals(!canonicalElsewhere, refused(ascii(text), alphabet), text + " in " + alphabet);
+            assertEquals(!valid, refused(ascii(text), alphabet), text + " in " + alphabet);
         }
     }
 
