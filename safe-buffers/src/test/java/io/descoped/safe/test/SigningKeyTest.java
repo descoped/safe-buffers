@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,8 +45,10 @@ import java.util.concurrent.Future;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * {@link SigningKey}: every signature verified by the JDK, Ed25519's compared byte for byte with the JDK's and RFC
@@ -220,10 +223,40 @@ class SigningKeyTest {
         assertTrue(refusal(notBase64).contains("Base64"));
     }
 
+    /** What {@code openssl pkcs12 -nodes} writes: a certificate block, then the key; and a line with trailing blanks. */
+    @Test
+    void pemSkipsOtherBlocksAndBlanks() throws GeneralSecurityException {
+        String body = Base64.getMimeEncoder(64, new byte[]{'\n'}).encodeToString(ec.getPrivate().getEncoded())
+                .replace("\n", " \t\n");
+        String text = "subject=CN=test\n-----BEGIN CERTIFICATE-----\nMIIBcertificate\n-----END CERTIFICATE-----\n"
+                + "Bag Attributes\n-----BEGIN PRIVATE KEY-----\n" + body + "\n-----END PRIVATE KEY-----\n";
+        try (SigningKey key = pkcs8(text.getBytes(StandardCharsets.US_ASCII))) {
+            assertTrue(verify("SHA256withECDSAinP1363Format", ec.getPublic(),
+                    key.sign(SignatureAlgorithm.ES256, MemorySegment.ofArray(MESSAGE))));
+        }
+        String certificateOnly = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+        assertEquals("The PEM holds no -----BEGIN PRIVATE KEY----- block", refusal(certificateOnly));
+    }
+
+    /** '0' is DER's SEQUENCE byte: a PEM after text that starts with it is still read as PEM. */
+    @Test
+    void pemAfterTextStartingWithZeroIsRead() {
+        String text = "0 comment\n" + pem(ed25519.getPrivate().getEncoded(), "\n", 64);
+        try (SigningKey key = pkcs8(text.getBytes(StandardCharsets.US_ASCII))) {
+            assertEquals(SigningKey.Type.ED25519, key.type());
+        }
+        assertEquals("The key is not PKCS#8 (PrivateKeyInfo)", refusal("0 and no PEM"));
+    }
+
     private String refusal(String text) {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> pkcs8(text.getBytes(StandardCharsets.US_ASCII)).close());
-        return e.getMessage();
+        byte[] bytes = text.getBytes(StandardCharsets.US_ASCII);
+        return assertThrows(IllegalArgumentException.class, () -> readPkcs8(bytes)).getMessage();
+    }
+
+    private void readPkcs8(byte[] encoded) {
+        try (SigningKey _ = pkcs8(encoded)) {
+            fail("read");
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ PKCS#8 refusals
@@ -243,13 +276,14 @@ class SigningKeyTest {
     void keysOutsideTheModernSetAreRefused() throws GeneralSecurityException {
         byte[] small = Base64.getDecoder().decode(RSA_1024);
         assertEquals("An RSA key of 2048 to 16384 bits is read, not 1024", assertThrows(IllegalArgumentException.class,
-                () -> pkcs8(small)).getMessage());
+                () -> readPkcs8(small)).getMessage());
         KeyPairGenerator p384 = KeyPairGenerator.getInstance("EC");
         p384.initialize(new ECGenParameterSpec("secp384r1"));
-        assertTrue(assertThrows(IllegalArgumentException.class,
-                () -> pkcs8(p384.generateKeyPair().getPrivate().getEncoded())).getMessage().contains("P-256 only"));
+        byte[] onP384 = p384.generateKeyPair().getPrivate().getEncoded();
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> readPkcs8(onP384)).getMessage()
+                .contains("P-256 only"));
         byte[] ed448 = KeyPairGenerator.getInstance("Ed448").generateKeyPair().getPrivate().getEncoded();
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> pkcs8(ed448)).getMessage()
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> readPkcs8(ed448)).getMessage()
                 .startsWith("An RSA, EC P-256 or Ed25519 key is read"));
     }
 
@@ -258,10 +292,10 @@ class SigningKeyTest {
         byte[] encoded = ec.getPrivate().getEncoded();
         byte[] trailing = Arrays.copyOf(encoded, encoded.length + 1);
         assertEquals("The PKCS#8 key has bytes after it",
-                assertThrows(IllegalArgumentException.class, () -> pkcs8(trailing)).getMessage());
+                assertThrows(IllegalArgumentException.class, () -> readPkcs8(trailing)).getMessage());
         byte[] truncated = Arrays.copyOf(encoded, encoded.length - 1);
         assertEquals("The key is not PKCS#8 (PrivateKeyInfo)",
-                assertThrows(IllegalArgumentException.class, () -> pkcs8(truncated)).getMessage());
+                assertThrows(IllegalArgumentException.class, () -> readPkcs8(truncated)).getMessage());
     }
 
     // ------------------------------------------------------------------------------------------------ JWK
@@ -280,43 +314,76 @@ class SigningKeyTest {
         return B64URL.encodeToString(out);
     }
 
-    private static String rsaJwk(String extra) {
+    private static Map<String, String> rsaMembers() {
         RSAPrivateCrtKey k = (RSAPrivateCrtKey) rsa.getPrivate();
-        return "{\"kty\":\"RSA\",\"n\":\"" + unsigned(k.getModulus()) + "\",\"e\":\"" + unsigned(k.getPublicExponent())
-                + "\",\"d\":\"" + unsigned(k.getPrivateExponent()) + "\",\"p\":\"" + unsigned(k.getPrimeP())
-                + "\",\"q\":\"" + unsigned(k.getPrimeQ()) + "\",\"dp\":\"" + unsigned(k.getPrimeExponentP())
-                + "\",\"dq\":\"" + unsigned(k.getPrimeExponentQ()) + "\",\"qi\":\"" + unsigned(k.getCrtCoefficient())
-                + "\"" + extra + "}";
+        Map<String, String> members = new LinkedHashMap<>();
+        members.put("kty", "RSA");
+        members.put("n", unsigned(k.getModulus()));
+        members.put("e", unsigned(k.getPublicExponent()));
+        members.put("d", unsigned(k.getPrivateExponent()));
+        members.put("p", unsigned(k.getPrimeP()));
+        members.put("q", unsigned(k.getPrimeQ()));
+        members.put("dp", unsigned(k.getPrimeExponentP()));
+        members.put("dq", unsigned(k.getPrimeExponentQ()));
+        members.put("qi", unsigned(k.getCrtCoefficient()));
+        return members;
     }
 
-    private static String ecJwk(KeyPair pair, String extra) {
+    private static Map<String, String> ecMembers(KeyPair pair) {
         ECPublicKey pub = (ECPublicKey) pair.getPublic();
-        return "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"" + fixed(pub.getW().getAffineX()) + "\",\"y\":\""
-                + fixed(pub.getW().getAffineY()) + "\",\"d\":\"" + fixed(((ECPrivateKey) pair.getPrivate()).getS())
-                + "\"" + extra + "}";
+        Map<String, String> members = new LinkedHashMap<>();
+        members.put("kty", "EC");
+        members.put("crv", "P-256");
+        members.put("x", fixed(pub.getW().getAffineX()));
+        members.put("y", fixed(pub.getW().getAffineY()));
+        members.put("d", fixed(((ECPrivateKey) pair.getPrivate()).getS()));
+        return members;
     }
 
-    private static String ed25519Jwk(KeyPair pair, String extra) {
+    private static Map<String, String> ed25519Members(KeyPair pair) {
         byte[] priv = pair.getPrivate().getEncoded();
         byte[] pub = pair.getPublic().getEncoded();
-        return "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\""
-                + B64URL.encodeToString(Arrays.copyOfRange(pub, pub.length - 32, pub.length)) + "\",\"d\":\""
-                + B64URL.encodeToString(Arrays.copyOfRange(priv, priv.length - 32, priv.length)) + "\"" + extra + "}";
+        Map<String, String> members = new LinkedHashMap<>();
+        members.put("kty", "OKP");
+        members.put("crv", "Ed25519");
+        members.put("x", B64URL.encodeToString(Arrays.copyOfRange(pub, pub.length - 32, pub.length)));
+        members.put("d", B64URL.encodeToString(Arrays.copyOfRange(priv, priv.length - 32, priv.length)));
+        return members;
+    }
+
+    /** The members as a JSON object of strings, then {@code extra}: raw JSON members, each after a comma. */
+    private static String json(Map<String, String> members, String extra) {
+        StringBuilder json = new StringBuilder("{");
+        members.forEach((name, value) -> json.append(json.length() > 1 ? "," : "").append('"').append(name)
+                .append("\":\"").append(value).append('"'));
+        return json.append(extra).append('}').toString();
+    }
+
+    private static Map<String, String> with(Map<String, String> members, String name, String value) {
+        Map<String, String> changed = new LinkedHashMap<>(members);
+        changed.put(name, value);
+        return changed;
+    }
+
+    private static Map<String, String> without(Map<String, String> members, String name) {
+        Map<String, String> changed = new LinkedHashMap<>(members);
+        changed.remove(name);
+        return changed;
     }
 
     @Test
     void jwksOfEachKindAreRead() throws GeneralSecurityException {
-        try (SigningKey key = jwk(rsaJwk(""))) {
+        try (SigningKey key = jwk(json(rsaMembers(), ""))) {
             assertEquals(rsa.getPublic(), key.publicKey());
             assertTrue(verify("RSASSA-PSS", rsa.getPublic(), key.sign(SignatureAlgorithm.PS256,
                     MemorySegment.ofArray(MESSAGE))));
         }
-        try (SigningKey key = jwk(ecJwk(ec, ""))) {
+        try (SigningKey key = jwk(json(ecMembers(ec), ""))) {
             assertEquals(ec.getPublic(), key.publicKey());
             assertTrue(verify("SHA256withECDSAinP1363Format", ec.getPublic(), key.sign(SignatureAlgorithm.ES256,
                     MemorySegment.ofArray(MESSAGE))));
         }
-        try (SigningKey key = jwk(ed25519Jwk(ed25519, ""))) {
+        try (SigningKey key = jwk(json(ed25519Members(ed25519), ""))) {
             assertEquals(ed25519.getPublic(), key.publicKey());
             assertTrue(verify("Ed25519", ed25519.getPublic(), key.sign(SignatureAlgorithm.EDDSA,
                     MemorySegment.ofArray(MESSAGE))));
@@ -327,57 +394,65 @@ class SigningKeyTest {
     void otherMembersAreSkippedWhateverTheyHold() {
         String extra = ",\"kid\":\"a\\\"b\\u00e9\",\"x5c\":[\"MIIB\",\"MIIC\"],\"nested\":{\"a\":[1,-2.5e3,true,"
                 + "false,null,{}],\"b\":[]},\"exp\":1700000000 , \"key_ops\" : [ \"sign\" , \"verify\" ] ";
-        try (SigningKey key = jwk("  \n" + ecJwk(ec, extra) + "\n")) {
+        try (SigningKey key = jwk("  \n" + json(ecMembers(ec), extra) + "\n")) {
             assertEquals(Set.of(SignatureAlgorithm.ES256), key.algorithms());
         }
     }
 
     @Test
     void anAlgRestrictsTheKeyAndMustFitIt() {
-        try (SigningKey key = jwk(ed25519Jwk(ed25519, ",\"alg\":\"Ed25519\",\"use\":\"sig\""))) {
+        try (SigningKey key = jwk(json(ed25519Members(ed25519), ",\"alg\":\"Ed25519\",\"use\":\"sig\""))) {
             assertEquals(Set.of(SignatureAlgorithm.EDDSA), key.algorithms());
         }
-        try (SigningKey key = jwk(rsaJwk(",\"alg\":\"PS256\""))) {
+        try (SigningKey key = jwk(json(rsaMembers(), ",\"alg\":\"PS256\""))) {
             assertEquals(Set.of(SignatureAlgorithm.PS256), key.algorithms());
         }
-        assertEquals("The JWK's alg is not one of [PS256]", jwkRefusal(rsaJwk(",\"alg\":\"ES256\"")));
-        assertEquals("The JWK's alg is not one of [ES256]", jwkRefusal(ecJwk(ec, ",\"alg\":\"none\"")));
-        assertEquals("The JWK's use is not one of [sig]", jwkRefusal(ecJwk(ec, ",\"use\":\"enc\"")));
-        assertEquals("The JWK's key_ops do not include sign", jwkRefusal(ecJwk(ec, ",\"key_ops\":[\"verify\"]")));
+        assertEquals("The JWK's alg is not one of [PS256]", jwkRefusal(json(rsaMembers(), ",\"alg\":\"ES256\"")));
+        assertEquals("The JWK's alg is not one of [ES256]", jwkRefusal(json(ecMembers(ec), ",\"alg\":\"none\"")));
+        assertEquals("The JWK's use is not one of [sig]", jwkRefusal(json(ecMembers(ec), ",\"use\":\"enc\"")));
+        assertEquals("The JWK's key_ops do not include sign",
+                jwkRefusal(json(ecMembers(ec), ",\"key_ops\":[\"verify\"]")));
     }
 
     @Test
     void malformedJwksAreRefused() throws GeneralSecurityException {
-        String good = ecJwk(ec, "");
-        assertTrue(jwkRefusal(good.replace("\"d\":\"", "\"d\":\"" + "A").replace("}", "")).contains("not valid JSON"));
-        assertTrue(jwkRefusal(good + "x").contains("text after the object"));
-        assertTrue(jwkRefusal(ecJwk(ec, ",\"d\":\"AAAA\"")).contains("the member d twice"));
-        assertTrue(jwkRefusal(good.replace("\"}", "=\"}")).contains("not unpadded Base64url"));
-        assertTrue(jwkRefusal(good.replace("\"d\":\"", "\"d\":\"\\u0041")).contains("an escape"));
-        assertEquals("An RSA JWK with more than two primes (oth) is not read", jwkRefusal(rsaJwk(",\"oth\":[]")));
+        Map<String, String> good = ecMembers(ec);
+        String text = json(good, "");
+        assertTrue(jwkRefusal(text.substring(0, text.length() - 1)).contains("not valid JSON"));
+        assertTrue(jwkRefusal(text + "x").contains("text after the object"));
+        assertTrue(jwkRefusal(json(good, ",\"d\":\"AAAA\"")).contains("the member d twice"));
+        assertTrue(jwkRefusal(json(with(good, "d", good.get("d") + "="), "")).contains("not unpadded Base64url"));
+        assertTrue(jwkRefusal(json(with(good, "d", "\\u0041" + good.get("d")), "")).contains("an escape"));
+        assertEquals("An RSA JWK with more than two primes (oth) is not read",
+                jwkRefusal(json(rsaMembers(), ",\"oth\":[]")));
         assertEquals("The JWK's kty is not one of [RSA, EC, OKP]", jwkRefusal("{\"kty\":\"oct\",\"k\":\"AAAA\"}"));
-        assertEquals("The JWK has no qi", jwkRefusal(rsaJwk("").replaceAll(",\"qi\":\"[^\"]*\"", "")));
+        assertEquals("The JWK has no qi", jwkRefusal(json(without(rsaMembers(), "qi"), "")));
         assertEquals("The JWK's d is 32 bytes, not 31",
-                jwkRefusal(good.replaceAll("\"d\":\"[^\"]*\"", "\"d\":\"" + B64URL.encodeToString(new byte[31]) + "\"")));
+                jwkRefusal(json(with(good, "d", B64URL.encodeToString(new byte[31])), "")));
         KeyPairGenerator e = KeyPairGenerator.getInstance("EC");
         e.initialize(new ECGenParameterSpec("secp256r1"));
-        KeyPair other = e.generateKeyPair();
-        String mixed = ecJwk(ec, "").replaceAll("\"d\":\"[^\"]*\"",
-                "\"d\":\"" + fixed(((ECPrivateKey) other.getPrivate()).getS()) + "\"");
-        assertEquals("The key's private and public halves do not belong together", jwkRefusal(mixed));
-        KeyPair otherEd = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
-        String mixedEd = ed25519Jwk(ed25519, "").replaceAll("\"x\":\"[^\"]*\"",
-                ed25519Jwk(otherEd, "").replaceAll(".*(\"x\":\"[^\"]*\").*", "$1"));
-        assertEquals("The JWK's x is not the public key of its d", jwkRefusal(mixedEd));
+        Map<String, String> other = ecMembers(e.generateKeyPair());
+        assertEquals("The key's private and public halves do not belong together",
+                jwkRefusal(json(with(good, "d", other.get("d")), "")));
+        Map<String, String> otherEd = ed25519Members(KeyPairGenerator.getInstance("Ed25519").generateKeyPair());
+        assertEquals("The JWK's x is not the public key of its d",
+                jwkRefusal(json(with(ed25519Members(ed25519), "x", otherEd.get("x")), "")));
     }
 
+    /** The refusal's message, which must hold no piece of the JWK's {@code d}. */
     private String jwkRefusal(String json) {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> jwk(json).close());
-        String d = json.replaceAll(".*\"d\":\"([^\"]{0,12}).*", "$1");
-        if (d.length() >= 8 && !d.equals(json)) {
-            assertFalse(e.getMessage().contains(d), e.getMessage());
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> readJwk(json));
+        int d = json.indexOf("\"d\":\"");
+        if (d >= 0 && json.length() >= d + 5 + 12) {
+            assertFalse(e.getMessage().contains(json.substring(d + 5, d + 5 + 12)), e.getMessage());
         }
         return e.getMessage();
+    }
+
+    private void readJwk(String json) {
+        try (SigningKey _ = jwk(json)) {
+            fail("read");
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ Generation
@@ -387,7 +462,7 @@ class SigningKeyTest {
     void generatedKeysSignAndDiffer(SigningKey.Type type) throws GeneralSecurityException {
         try (SigningKey one = SigningKey.generate(type); SigningKey two = SigningKey.generate(type)) {
             assertEquals(type, one.type());
-            assertFalse(one.publicKey().equals(two.publicKey()));
+            assertNotEquals(one.publicKey(), two.publicKey());
             SignatureAlgorithm algorithm = type.algorithms().iterator().next();
             String jdk = type == SigningKey.Type.EC_P256 ? "SHA256withECDSAinP1363Format" : "Ed25519";
             assertTrue(verify(jdk, one.publicKey(), one.sign(algorithm, MemorySegment.ofArray(MESSAGE))));
@@ -403,22 +478,23 @@ class SigningKeyTest {
 
     @Test
     void aKeySignsOnlyWithItsAlgorithms() {
+        MemorySegment message = MemorySegment.ofArray(MESSAGE);
         try (SigningKey key = SigningKey.generate(SigningKey.Type.EC_P256)) {
             assertEquals("This EC_P256 key signs with [ES256], not PS256", assertThrows(IllegalArgumentException.class,
-                    () -> key.sign(SignatureAlgorithm.PS256, MemorySegment.ofArray(MESSAGE))).getMessage());
+                    () -> key.sign(SignatureAlgorithm.PS256, message)).getMessage());
         }
     }
 
     @Test
     void aClosedKeyRefuses() {
+        MemorySegment message = MemorySegment.ofArray(MESSAGE);
         SigningKey key = SigningKey.generate(SigningKey.Type.ED25519);
         assertEquals("SigningKey[ED25519]", key.toString());
         key.close();
         key.close();
         assertTrue(key.isClosed());
         assertEquals("SigningKey[ED25519, closed]", key.toString());
-        assertThrows(IllegalStateException.class, () -> key.sign(SignatureAlgorithm.EDDSA,
-                MemorySegment.ofArray(MESSAGE)));
+        assertThrows(IllegalStateException.class, () -> key.sign(SignatureAlgorithm.EDDSA, message));
     }
 
     @Test
@@ -441,8 +517,8 @@ class SigningKeyTest {
      */
     @Test
     void aKeyLeavesOpenSslAsItWas() {
-        try (SigningKey _ = pkcs8(rsa.getPrivate().getEncoded());
-             SigningKey _ = SigningKey.generate(SigningKey.Type.EC_P256);
+        try (var _ = pkcs8(rsa.getPrivate().getEncoded());
+             var _ = SigningKey.generate(SigningKey.Type.EC_P256);
              Secret password = memory.fromBytes(new byte[]{1, 2, 3});
              Secret key = Argon2id.derive(memory, password, MemorySegment.ofArray(new byte[16]),
                      Argon2id.Parameters.RECOMMENDED, 32)) {

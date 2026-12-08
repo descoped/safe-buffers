@@ -27,7 +27,7 @@ import java.util.Map;
  * canary into guarded memory and hands it only to one cryptographic operation, as the plaintext, the key or the
  * password; the heap is dumped after the operation. The XAES-256-GCM modes print the nonce, which is not secret. The
  * signing modes ({@link SigningSubject}) make the canary's first 32 bytes a private key, read as PKCS#8, PEM or a JWK,
- * and sign with it; {@code sign-rsa} reads the test's RSA key from a second file.
+ * and sign with it; {@code sign-rsa} reads the test's RSA key, PKCS#8 DER or a JWK, from a second file.
  */
 public final class CryptoSubject {
 

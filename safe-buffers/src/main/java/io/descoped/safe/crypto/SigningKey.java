@@ -5,8 +5,10 @@ import io.descoped.safe.Secret;
 import io.descoped.safe.internal.OpenSsl;
 import org.jspecify.annotations.Nullable;
 
+import java.io.Serial;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.invoke.MethodHandle;
 import java.lang.ref.Cleaner;
 import java.lang.ref.Reference;
 import java.security.GeneralSecurityException;
@@ -127,8 +129,9 @@ public final class SigningKey implements AutoCloseable {
 
     /**
      * Reads an unencrypted PKCS#8 private key, DER or PEM ({@code -----BEGIN PRIVATE KEY-----}; text around the block,
-     * such as {@code openssl pkcs12}'s bag attributes, is ignored). Encrypted PKCS#8 and the legacy {@code RSA PRIVATE
-     * KEY} and {@code EC PRIVATE KEY} forms are refused, with the {@code openssl} command that converts them once.
+     * such as {@code openssl pkcs12}'s bag attributes, and blocks of other kinds, such as certificates, are skipped).
+     * Encrypted PKCS#8 and the legacy {@code RSA PRIVATE KEY} and {@code EC PRIVATE KEY} forms are refused, with the
+     * {@code openssl} command that converts them once.
      *
      * @param pkcs8 the key; it stays the caller's, to close
      * @return the key, to close when it is no longer needed
@@ -142,12 +145,29 @@ public final class SigningKey implements AutoCloseable {
         OpenSsl ssl = OpenSsl.get();
         return pkcs8.withSegment(text -> {
             if (text.byteSize() > 0 && text.get(JAVA_BYTE, 0) == Der.SEQUENCE) {
-                return load(ssl, text, null, null);
+                try {
+                    return load(ssl, text, null, null, null);
+                } catch (NotPkcs8 e) {
+                    // '0' is DER's SEQUENCE too: text before a PEM block may start with it
+                    if (!Pem.contains(text)) {
+                        throw e;
+                    }
+                }
             }
             try (Scratch scratch = new Scratch()) {
-                return load(ssl, Pem.decode(text, scratch), null, null);
+                return load(ssl, Pem.decode(text, scratch), null, null, null);
             }
         });
+    }
+
+    /** DER that is not PrivateKeyInfo at all, as opposed to a key that is refused: PEM may be tried instead. */
+    private static final class NotPkcs8 extends IllegalArgumentException {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        NotPkcs8() {
+            super("The key is not PKCS#8 (PrivateKeyInfo)");
+        }
     }
 
     /**
@@ -169,16 +189,7 @@ public final class SigningKey implements AutoCloseable {
         return jwk.withSegment(text -> {
             try (Scratch scratch = new Scratch()) {
                 Jwk.Read read = Jwk.read(text, scratch);
-                SigningKey key = load(ssl, read.pkcs8(), read.type(), read.algorithm());
-                if (read.ed25519PublicKey() != null) {
-                    try {
-                        checkEd25519(ssl, key, read.ed25519PublicKey());
-                    } catch (RuntimeException e) {
-                        key.close();
-                        throw e;
-                    }
-                }
-                return key;
+                return load(ssl, read.pkcs8(), read.type(), read.algorithm(), read.ed25519PublicKey());
             }
         });
     }
@@ -197,57 +208,46 @@ public final class SigningKey implements AutoCloseable {
             throw new IllegalArgumentException("RSA keys are read, not generated: generate an EC_P256 or ED25519 key");
         }
         OpenSsl ssl = OpenSsl.get();
-        try (Arena arena = Arena.ofConfined()) {
-            MemorySegment name = arena.allocateFrom(type == Type.EC_P256 ? "EC" : "ED25519");
-            MemorySegment ctx = call(() -> (MemorySegment) ssl.pkeyCtxNewFromName.invokeExact(MemorySegment.NULL, name,
-                    MemorySegment.NULL));
-            if (ctx.equals(MemorySegment.NULL)) {
-                throw new SafeBuffersException("No key generation context: " + ssl.errors());
+        try (Arena arena = Arena.ofConfined();
+             Native ctx = Native.of(ssl, call(() -> (MemorySegment) ssl.pkeyCtxNewFromName.invokeExact(
+                     MemorySegment.NULL, arena.allocateFrom(type == Type.EC_P256 ? "EC" : "ED25519"),
+                     MemorySegment.NULL)), ssl.pkeyCtxFree, "key generation context")) {
+            check(ssl, call(() -> (int) ssl.pkeyKeygenInit.invokeExact(ctx.pointer())), "start the key generation");
+            if (type == Type.EC_P256) {
+                MemorySegment group = arena.allocateFrom("P-256");
+                check(ssl, call(() -> (int) ssl.pkeyCtxSetGroupName.invokeExact(ctx.pointer(), group)),
+                        "choose P-256");
             }
-            try {
-                check(ssl, call(() -> (int) ssl.pkeyKeygenInit.invokeExact(ctx)), "start the key generation");
-                if (type == Type.EC_P256) {
-                    MemorySegment group = arena.allocateFrom("P-256");
-                    check(ssl, call(() -> (int) ssl.pkeyCtxSetGroupName.invokeExact(ctx, group)), "choose P-256");
-                }
-                MemorySegment slot = arena.allocate(ADDRESS);
-                check(ssl, call(() -> (int) ssl.pkeyGenerate.invokeExact(ctx, slot)), "generate the key");
-                return new SigningKey(type, type.algorithms(), slot.get(ADDRESS, 0));
-            } finally {
-                call(() -> {
-                    ssl.pkeyCtxFree.invokeExact(ctx);
-                    return null;
-                });
-            }
+            MemorySegment slot = arena.allocate(ADDRESS);
+            check(ssl, call(() -> (int) ssl.pkeyGenerate.invokeExact(ctx.pointer(), slot)), "generate the key");
+            return new SigningKey(type, type.algorithms(), slot.get(ADDRESS, 0));
         }
     }
 
     /**
      * The key in {@code der}, checked: PKCS#8 and nothing after it, a kind and size this class takes, and halves that
-     * belong together. {@code expected} is the kind a JWK named; {@code algorithm}, its {@code alg}.
+     * belong together. {@code expected} is the kind a JWK named, {@code algorithm} its {@code alg}, and
+     * {@code ed25519PublicKey} an Ed25519 JWK's {@code x}.
      */
     private static SigningKey load(OpenSsl ssl, MemorySegment der, @Nullable Type expected,
-                                   @Nullable SignatureAlgorithm algorithm) {
+                                   @Nullable SignatureAlgorithm algorithm, @Nullable MemorySegment ed25519PublicKey) {
         ssl.clearErrors();
         MemorySegment pkey = decode(ssl, der);
-        boolean owned = false;
+        Type type;
         try {
-            Type type = classify(ssl, pkey);
+            type = classify(ssl, pkey);
             if (expected != null && type != expected) {
                 throw new IllegalArgumentException("The key is not the JWK's kty");
             }
             pairwise(ssl, pkey);
-            Set<SignatureAlgorithm> algorithms = algorithm == null ? type.algorithms() : EnumSet.of(algorithm);
-            owned = true;
-            return new SigningKey(type, algorithms, pkey);
-        } finally {
-            if (!owned) {
-                call(() -> {
-                    ssl.pkeyFree.invokeExact(pkey);
-                    return null;
-                });
+            if (ed25519PublicKey != null) {
+                checkEd25519(ssl, pkey, ed25519PublicKey);
             }
+        } catch (RuntimeException e) {
+            new Native(pkey, ssl.pkeyFree).close();
+            throw e;
         }
+        return new SigningKey(type, algorithm == null ? type.algorithms() : EnumSet.of(algorithm), pkey);
     }
 
     private static MemorySegment decode(OpenSsl ssl, MemorySegment der) {
@@ -255,28 +255,23 @@ public final class SigningKey implements AutoCloseable {
             MemorySegment cursor = arena.allocate(ADDRESS);
             cursor.set(ADDRESS, 0, der);
             long length = der.byteSize();
-            MemorySegment info = call(() -> (MemorySegment) ssl.d2iPkcs8PrivKeyInfo.invokeExact(MemorySegment.NULL,
+            MemorySegment pointer = call(() -> (MemorySegment) ssl.d2iPkcs8PrivKeyInfo.invokeExact(MemorySegment.NULL,
                     cursor, length));
-            if (info.equals(MemorySegment.NULL)) {
+            if (pointer.equals(MemorySegment.NULL)) {
                 ssl.clearErrors();
-                throw new IllegalArgumentException("The key is not PKCS#8 (PrivateKeyInfo)");
+                throw new NotPkcs8();
             }
-            try {
+            // PKCS8_PRIV_KEY_INFO_free clears the key's bytes before it frees them
+            try (Native info = new Native(pointer, ssl.pkcs8PrivKeyInfoFree)) {
                 if (cursor.get(ADDRESS, 0).address() - der.address() != length) {
                     throw new IllegalArgumentException("The PKCS#8 key has bytes after it");
                 }
-                MemorySegment pkey = call(() -> (MemorySegment) ssl.pkcs82Pkey.invokeExact(info));
+                MemorySegment pkey = call(() -> (MemorySegment) ssl.pkcs82Pkey.invokeExact(info.pointer()));
                 if (pkey.equals(MemorySegment.NULL)) {
                     ssl.clearErrors();
                     throw new IllegalArgumentException("OpenSSL does not read the key in the PKCS#8");
                 }
                 return pkey;
-            } finally {
-                // PKCS8_PRIV_KEY_INFO_free clears the key's bytes before it frees them
-                call(() -> {
-                    ssl.pkcs8PrivKeyInfoFree.invokeExact(info);
-                    return null;
-                });
             }
         }
     }
@@ -323,31 +318,22 @@ public final class SigningKey implements AutoCloseable {
     }
 
     private static void pairwise(OpenSsl ssl, MemorySegment pkey) {
-        MemorySegment ctx = call(() -> (MemorySegment) ssl.pkeyCtxNewFromPkey.invokeExact(MemorySegment.NULL, pkey,
-                MemorySegment.NULL));
-        if (ctx.equals(MemorySegment.NULL)) {
-            throw new SafeBuffersException("No context to check the key: " + ssl.errors());
-        }
-        try {
-            if (call(() -> (int) ssl.pkeyPairwiseCheck.invokeExact(ctx)) != 1) {
+        try (Native ctx = Native.of(ssl, call(() -> (MemorySegment) ssl.pkeyCtxNewFromPkey.invokeExact(
+                MemorySegment.NULL, pkey, MemorySegment.NULL)), ssl.pkeyCtxFree, "context to check the key")) {
+            if (call(() -> (int) ssl.pkeyPairwiseCheck.invokeExact(ctx.pointer())) != 1) {
                 ssl.clearErrors();
                 throw new IllegalArgumentException("The key's private and public halves do not belong together");
             }
-        } finally {
-            call(() -> {
-                ssl.pkeyCtxFree.invokeExact(ctx);
-                return null;
-            });
         }
     }
 
     /** An Ed25519 JWK's {@code x} is the public key OpenSSL derives from its {@code d}. */
-    private static void checkEd25519(OpenSsl ssl, SigningKey key, MemorySegment x) {
+    private static void checkEd25519(OpenSsl ssl, MemorySegment pkey, MemorySegment x) {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment derived = arena.allocate(FIELD);
             MemorySegment length = arena.allocate(JAVA_LONG);
             length.set(JAVA_LONG, 0, derived.byteSize());
-            check(ssl, call(() -> (int) ssl.pkeyGetRawPublicKey.invokeExact(key.pkey, derived, length)),
+            check(ssl, call(() -> (int) ssl.pkeyGetRawPublicKey.invokeExact(pkey, derived, length)),
                     "read the public key");
             if (length.get(JAVA_LONG, 0) != x.byteSize() || derived.mismatch(x) != -1) {
                 throw new IllegalArgumentException("The JWK's x is not the public key of its d");
@@ -448,15 +434,13 @@ public final class SigningKey implements AutoCloseable {
     private byte[] signNative(SignatureAlgorithm algorithm, MemorySegment message) {
         OpenSsl ssl = OpenSsl.get();
         ssl.clearErrors();
-        MemorySegment md = call(() -> (MemorySegment) ssl.mdCtxNew.invokeExact());
-        if (md.equals(MemorySegment.NULL)) {
-            throw new SafeBuffersException("No digest context: " + ssl.errors());
-        }
-        try (Arena arena = Arena.ofConfined()) {
+        try (Native md = Native.of(ssl, call(() -> (MemorySegment) ssl.mdCtxNew.invokeExact()), ssl.mdCtxFree,
+                "digest context");
+             Arena arena = Arena.ofConfined()) {
             MemorySegment pctx = arena.allocate(ADDRESS);
             String digestName = algorithm.digest();
             MemorySegment digest = digestName == null ? MemorySegment.NULL : arena.allocateFrom(digestName);
-            check(ssl, call(() -> (int) ssl.digestSignInit.invokeExact(md, pctx, digest, MemorySegment.NULL,
+            check(ssl, call(() -> (int) ssl.digestSignInit.invokeExact(md.pointer(), pctx, digest, MemorySegment.NULL,
                     MemorySegment.NULL, pkey, MemorySegment.NULL)), "start signing");
             if (algorithm == SignatureAlgorithm.PS256) {
                 MemorySegment ctx = pctx.get(ADDRESS, 0);
@@ -470,48 +454,46 @@ public final class SigningKey implements AutoCloseable {
             MemorySegment length = arena.allocate(JAVA_LONG);
             length.set(JAVA_LONG, 0, max);
             long size = message.byteSize();
-            if (message.isNative()) {
-                check(ssl, call(() -> (int) ssl.digestSign.invokeExact(md, signature, length, message, size)), "sign");
-            } else {
-                check(ssl, call(() -> (int) ssl.digestSignCritical.invokeExact(md, signature, length, message, size)),
-                        "sign");
-            }
+            MethodHandle sign = message.isNative() ? ssl.digestSign : ssl.digestSignCritical;
+            check(ssl, call(() -> (int) sign.invokeExact(md.pointer(), signature, length, message, size)), "sign");
             return signature.asSlice(0, length.get(JAVA_LONG, 0)).toArray(JAVA_BYTE);
-        } finally {
-            call(() -> {
-                ssl.mdCtxFree.invokeExact(md);
-                return null;
-            });
         }
     }
 
     /** ECDSA-Sig-Value (DER: a SEQUENCE of r and s) as JOSE's fixed-length {@code r || s}. Not secret. */
     static byte[] jose(byte[] der) {
         byte[] out = new byte[2 * FIELD];
-        int at = 2;
         if (der.length < 8 || der[0] != Der.SEQUENCE || (der[1] & 0xFF) != der.length - 2) {
-            throw new SafeBuffersException("OpenSSL's ECDSA signature is not the DER expected");
+            throw notDer();
         }
+        int at = 2;
         for (int half = 0; half < 2; half++) {
-            if (der[at] != Der.INTEGER) {
-                throw new SafeBuffersException("OpenSSL's ECDSA signature is not the DER expected");
+            if (at + 2 > der.length || der[at] != Der.INTEGER) {
+                throw notDer();
             }
             int length = der[at + 1];
             int start = at + 2;
+            if (length < 1 || start + length > der.length) {
+                throw notDer();
+            }
             int skip = 0;
             while (length - skip > FIELD && der[start + skip] == 0) {
                 skip++;
             }
-            if (length - skip > FIELD || start + length > der.length) {
-                throw new SafeBuffersException("OpenSSL's ECDSA signature is not the DER expected");
+            if (length - skip > FIELD) {
+                throw notDer();
             }
             System.arraycopy(der, start + skip, out, (half + 1) * FIELD - (length - skip), length - skip);
             at = start + length;
         }
         if (at != der.length) {
-            throw new SafeBuffersException("OpenSSL's ECDSA signature is not the DER expected");
+            throw notDer();
         }
         return out;
+    }
+
+    private static SafeBuffersException notDer() {
+        return new SafeBuffersException("OpenSSL's ECDSA signature is not the DER expected");
     }
 
     private static void check(OpenSsl ssl, int ok, String step) {

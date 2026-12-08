@@ -158,28 +158,7 @@ final class Jwk {
         byte b = peek();
         switch (b) {
             case '"' -> string(false);
-            case '{', '[' -> {
-                at++;
-                byte close = b == '{' ? (byte) '}' : (byte) ']';
-                whitespace();
-                if (peek() == close) {
-                    at++;
-                    return;
-                }
-                do {
-                    whitespace();
-                    if (b == '{') {
-                        string(false);
-                        whitespace();
-                        expect(':');
-                        whitespace();
-                    }
-                    skipValue(depth + 1);
-                    whitespace();
-                } while (next() == ',');
-                at--;
-                expect((char) close);
-            }
+            case '{', '[' -> skipContainer(b == '{', depth);
             default -> {
                 long start = at;
                 while (at < text.byteSize() && isScalar(text.get(JAVA_BYTE, at))) {
@@ -190,6 +169,30 @@ final class Jwk {
                 }
             }
         }
+    }
+
+    /** An object or an array, whose opening bracket is next. */
+    private void skipContainer(boolean object, int depth) {
+        at++;
+        char close = object ? '}' : ']';
+        whitespace();
+        if (peek() == close) {
+            at++;
+            return;
+        }
+        do {
+            whitespace();
+            if (object) {
+                string(false);
+                whitespace();
+                expect(':');
+                whitespace();
+            }
+            skipValue(depth + 1);
+            whitespace();
+        } while (next() == ',');
+        at--;
+        expect(close);
     }
 
     private static boolean isScalar(byte b) {
@@ -313,7 +316,7 @@ final class Jwk {
         long content = VERSION_0.length;
         for (int i = 0; i < names.length; i++) {
             values[i] = value(names[i], scratch);
-            content += Der.tlv(Der.integer(values[i]));
+            content += Der.tlv(Der.integerLength(values[i]));
         }
         long sequence = Der.tlv(content);
         long info = VERSION_0.length + RSA.length + Der.tlv(sequence);
@@ -406,14 +409,14 @@ final class Jwk {
         if (padding != 0) {
             throw new IllegalArgumentException("The JWK's " + name + " is not unpadded Base64url");
         }
-        long padded = (length + 3) / 4 * 4;
-        MemorySegment text = scratch.allocate(padded);
-        MemorySegment.copy(encoded, 0, text, 0, length);
-        text.asSlice(length).fill((byte) '=');
-        MemorySegment out = scratch.allocate(SecretBase64.decodedLength(text));
+        long paddedLength = (length + 3) / 4 * 4;
+        MemorySegment padded = scratch.allocate(paddedLength);
+        MemorySegment.copy(encoded, 0, padded, 0, length);
+        padded.asSlice(length).fill((byte) '=');
+        MemorySegment out = scratch.allocate(SecretBase64.decodedLength(padded));
         try {
-            SecretBase64.decode(text, SecretBase64.Alphabet.URL_SAFE, out);
-        } catch (IllegalArgumentException e) {
+            SecretBase64.decode(padded, SecretBase64.Alphabet.URL_SAFE, out);
+        } catch (IllegalArgumentException _) {
             throw new IllegalArgumentException("The JWK's " + name + " is not unpadded Base64url");
         }
         return out;

@@ -6,7 +6,7 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 
 /**
  * Writes DER (X.690) into native memory, for the PKCS#8 that a JWK becomes: the sizes first ({@link #tlv(long)},
- * {@link #integer(MemorySegment)}), then the bytes in order.
+ * {@link #integerLength(MemorySegment)}), then the bytes in order.
  */
 final class Der {
 
@@ -45,10 +45,10 @@ final class Der {
      * kept for zero), and a zero byte added where the top bit is set. Dropping leading zeros of a secret takes time in
      * their number, which says only that the value is small; OpenSSL's own parsing does the same.
      */
-    static long integer(MemorySegment value) {
+    static long integerLength(MemorySegment value) {
         long skip = leadingZeros(value);
         long length = value.byteSize() - skip;
-        return length + ((value.get(JAVA_BYTE, skip) & 0x80) != 0 ? 1 : 0);
+        return (value.get(JAVA_BYTE, skip) & 0x80) == 0 ? length : length + 1;
     }
 
     private static long leadingZeros(MemorySegment value) {
@@ -85,7 +85,7 @@ final class Der {
     /** An INTEGER of the unsigned big-endian {@code value}. */
     void writeInteger(MemorySegment value) {
         long skip = leadingZeros(value);
-        header(INTEGER, integer(value));
+        header(INTEGER, integerLength(value));
         if ((value.get(JAVA_BYTE, skip) & 0x80) != 0) {
             put(0);
         }

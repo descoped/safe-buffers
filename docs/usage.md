@@ -243,7 +243,8 @@ try (SigningKey dpop = SigningKey.generate(SigningKey.Type.EC_P256)) {
 - **Keys**: RSA of 2048 to 16384 bits, EC on P-256 and Ed25519. A key of another kind or size is refused, and so is
   one whose private and public halves do not belong together.
 - **Reading**: `fromPkcs8` takes unencrypted PKCS#8, DER or PEM (`-----BEGIN PRIVATE KEY-----`; text around the block
-  is ignored). `fromJwk` takes a private JWK: RSA with all its CRT values, EC on P-256 or OKP on Ed25519. A JWK's
+  and blocks of other kinds, such as certificates, are skipped, and the Base64 lines may end in LF or CRLF). `fromJwk`
+  takes a private JWK: RSA with all its CRT values, EC on P-256 or OKP on Ed25519. A JWK's
   `alg` restricts the key to that algorithm; a `use` other than `sig`, `key_ops` without `sign`, or an `alg` the key
   does not sign with is refused. PKCS#12, encrypted PKCS#8 and the legacy `RSA PRIVATE KEY` and `EC PRIVATE KEY` PEM
   forms are not read: convert a key once, for example `openssl pkcs12 -in bundle.p12 -nocerts -nodes | openssl pkcs8
