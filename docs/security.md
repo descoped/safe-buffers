@@ -25,7 +25,7 @@ Code touching a value outside its use | Slab pages are `PROT_NONE` except while 
 A value left behind after use | Wiped when its `Secret` is closed, when the memory is closed, or, if it was never closed, when the garbage collector finds it unreachable (logged).
 The JDK's TLS copying plaintext through heap arrays | TLS through the system's OpenSSL 3 instead of `SSLEngine`; heap buffers are refused.
 The JDK's `MessageDigest` and `Mac` copying keys and messages to the heap | SHA-256 and HMAC-SHA256 through OpenSSL's `libcrypto`.
-The JDK's `Cipher`, `PBEKeySpec` and `SecureRandom` holding keys, passwords and plaintext in heap arrays | AES-256-GCM, PBKDF2, Argon2id and random keys through OpenSSL, from and into native memory; a heap segment for a key, a password, a derived key or a decrypted plaintext is refused.
+The JDK's `Cipher`, `PBEKeySpec` and `SecureRandom` holding keys, passwords and plaintext in heap arrays | AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id and random keys through OpenSSL, from and into native memory; a heap segment for a key, a password, a derived key or a decrypted plaintext is refused.
 A GCM nonce used twice, which gives away the authentication key | Encryption takes only a nonce the library made, and only once; there is no way to supply one.
 Plaintext from a ciphertext that was changed | Decryption leaves no plaintext unless the tag verifies: the output is zeroed, or the new secret is never made, and `AuthenticationException` says nothing about why.
 The JDK's charset decoders keeping heap buffers | `withChars` and `fromChars` encode and decode UTF-8 themselves, strictly.
@@ -45,7 +45,9 @@ A secret in an error | Messages say what failed, never a value.
   memory, cleared by OpenSSL once handed over and when the session is freed (`SSL_OP_CLEANSE_PLAINTEXT`). OpenSSL
   also keeps its own copy of a key or a password in its cipher or KDF context, cleansed when the context is freed,
   which each call does before it returns. Argon2id works in `memoryKiB` of OpenSSL's native memory, wiped and freed
-  as soon as the key is derived; while the derivation runs, that memory is not locked against swapping.
+  as soon as the key is derived; while the derivation runs, that memory is not locked against swapping. In the same
+  way, what a call derives for its own use, such as XAES-256-GCM's per-message key, is in ordinary native memory the
+  call owns, not in guarded memory, and is wiped before the call returns or throws.
 - **Side channels** such as Spectre-class attacks are out of scope.
 - **Without `memfd_secret`,** the pages are locked, guarded and kept out of dumps, but remain in the kernel's direct
   map. `SecretMemory.isHiddenFromKernel()` tells which, and a fallback is logged once.
@@ -64,10 +66,11 @@ A secret in an error | Messages say what failed, never a value.
 
 Every public path that handles secret bytes has a canary test: guarded memory written and read, a channel read into
 guarded memory, an open secret, the hand-over copies, SHA-256 and HMAC-SHA256 with the canary as key and message,
-AES-256-GCM with the canary as the key and as the plaintext (encrypted and decrypted again), PBKDF2 and Argon2id with
-the canary as the password, and TLS in both directions. A child JVM gets a random 48-character canary only through that
-path, uses it, checksums it
-in place to show it really read it, closes everything and dumps its whole heap, unreachable objects included. The test
+AES-256-GCM and XAES-256-GCM with the canary as the key and as the plaintext (encrypted and decrypted again; for
+XAES-256-GCM also the values derived from the key, L, K1 and the per-message key, none of which may be in the dump),
+PBKDF2 and Argon2id with the canary as the password, and TLS in both directions. A child JVM gets a random
+48-character canary only through that path, uses it, checksums it in place to show it really read it, closes
+everything and dumps its whole heap, unreachable objects included. The test
 fails if the dump holds a copy of the canary in ASCII or UTF-8, UTF-16 (either byte order), hex (lower or upper case),
 Base64 or Base64url (at each of its three alignments). Each encoded form is searched for three 24-byte windows of it,
 at its start, middle and end, so a copy of most of the canary is found as well as a whole one. The harness proves

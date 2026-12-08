@@ -54,8 +54,8 @@ public final class RandomBytes {
      * @throws SafeBuffersException     if OpenSSL 3 is not found, or its generator fails
      */
     public static void fillPrivate(MemorySegment out) {
-        Segments.secret(out, "output");
-        Segments.writable(out, "output", 0);
+        Segments.secret(out, Segments.OUTPUT);
+        Segments.writable(out, Segments.OUTPUT, 0);
         fill(out, OpenSsl.get().randPrivBytes, CHUNK);
     }
 
@@ -67,7 +67,7 @@ public final class RandomBytes {
      * @throws SafeBuffersException     if OpenSSL 3 is not found, or its generator fails
      */
     public static void fill(MemorySegment out) {
-        Segments.writable(out, "output", 0);
+        Segments.writable(out, Segments.OUTPUT, 0);
         OpenSsl ssl = OpenSsl.get();
         if (out.isNative()) {
             fill(out, ssl.randBytes, CHUNK);

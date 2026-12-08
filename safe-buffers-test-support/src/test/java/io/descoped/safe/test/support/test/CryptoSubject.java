@@ -6,6 +6,7 @@ import io.descoped.safe.crypto.Aes256Gcm;
 import io.descoped.safe.crypto.Argon2id;
 import io.descoped.safe.crypto.Pbkdf2;
 import io.descoped.safe.crypto.RandomBytes;
+import io.descoped.safe.crypto.XAes256Gcm;
 import io.descoped.safe.test.support.HeapDump;
 
 import java.io.IOException;
@@ -14,13 +15,14 @@ import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
 /**
  * The subject {@link CryptoCanaryTest} runs in a child JVM: {@code <canary file> <dump file> <mode>}. It reads the
  * canary into guarded memory and hands it only to one cryptographic operation, as the plaintext, the key or the
- * password; the heap is dumped after the operation.
+ * password; the heap is dumped after the operation. The XAES-256-GCM modes print the nonce, which is not secret.
  */
 public final class CryptoSubject {
 
@@ -56,6 +58,22 @@ public final class CryptoSubject {
                         System.out.println("AES " + roundTrip(memory, key, plaintext));
                     }
                 }
+                case "xaes-plaintext" -> {
+                    try (Secret key = RandomBytes.secret(memory, XAes256Gcm.KEY_LENGTH)) {
+                        System.out.println("XAES " + xaesRoundTrip(memory, key, canary));
+                    }
+                }
+                case "xaes-key" -> {
+                    // The first 32 bytes of the canary as the key; the nonce is printed (it is not secret), so the
+                    // test can derive the per-message key and look for it in the dump.
+                    try (Secret key = memory.allocate(XAes256Gcm.KEY_LENGTH, out -> canary.withSegment(s -> {
+                        MemorySegment.copy(s, 0, out, 0, XAes256Gcm.KEY_LENGTH);
+                        return null;
+                    }));
+                         Secret plaintext = RandomBytes.secret(memory, 100)) {
+                        System.out.println("XAES " + xaesRoundTrip(memory, key, plaintext));
+                    }
+                }
                 case "pbkdf2" -> {
                     try (Secret key = Pbkdf2.derive(memory, canary, MemorySegment.ofArray(salt),
                             Pbkdf2.MIN_ITERATIONS, 32)) {
@@ -86,6 +104,22 @@ public final class CryptoSubject {
             return null;
         }));
         try (Secret decrypted = Aes256Gcm.decrypt(memory, key, MemorySegment.ofArray(nonce.bytes()), aad,
+                MemorySegment.ofArray(ciphertext))) {
+            return decrypted.contentEquals(plaintext);
+        }
+    }
+
+    /** {@link #roundTrip} with XAES-256-GCM; prints the nonce. */
+    private static boolean xaesRoundTrip(SecretMemory memory, Secret key, Secret plaintext) {
+        XAes256Gcm.Nonce nonce = XAes256Gcm.nonce();
+        System.out.println("NONCE " + HexFormat.of().formatHex(nonce.bytes()));
+        List<MemorySegment> aad = List.of(MemorySegment.ofArray(nonce.bytes()));
+        byte[] ciphertext = new byte[(int) plaintext.length() + XAes256Gcm.TAG_LENGTH];
+        key.withSegment(k -> plaintext.withSegment(p -> {
+            XAes256Gcm.encrypt(k, nonce, aad, p, MemorySegment.ofArray(ciphertext));
+            return null;
+        }));
+        try (Secret decrypted = XAes256Gcm.decrypt(memory, key, MemorySegment.ofArray(nonce.bytes()), aad,
                 MemorySegment.ofArray(ciphertext))) {
             return decrypted.contentEquals(plaintext);
         }

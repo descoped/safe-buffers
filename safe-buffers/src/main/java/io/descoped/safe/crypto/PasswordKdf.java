@@ -112,9 +112,9 @@ final class PasswordKdf {
             throw new IllegalArgumentException("A salt is at least " + minSaltLength + " bytes, not "
                     + salt.byteSize());
         }
-        Segments.secret(out, "output");
-        Segments.writable(out, "output", minOutLength);
-        Segments.separate(out, "output", List.of(password, salt));
+        Segments.secret(out, Segments.OUTPUT);
+        Segments.writable(out, Segments.OUTPUT, minOutLength);
+        Segments.separate(out, Segments.OUTPUT, List.of(password, salt));
     }
 
     private record Param(String key, int type, MemorySegment data, long size) {
