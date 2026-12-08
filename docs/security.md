@@ -45,7 +45,9 @@ A secret in an error | Messages say what failed, never a value.
   memory, cleared by OpenSSL once handed over and when the session is freed (`SSL_OP_CLEANSE_PLAINTEXT`). OpenSSL
   also keeps its own copy of a key or a password in its cipher or KDF context, cleansed when the context is freed,
   which each call does before it returns. Argon2id works in `memoryKiB` of OpenSSL's native memory, wiped and freed
-  as soon as the key is derived; while the derivation runs, that memory is not locked against swapping.
+  as soon as the key is derived; while the derivation runs, that memory is not locked against swapping. In the same
+  way, what a call derives for its own use, such as XAES-256-GCM's per-message key, is in ordinary native memory the
+  call owns, not in guarded memory, and is wiped before the call returns or throws.
 - **Side channels** such as Spectre-class attacks are out of scope.
 - **Without `memfd_secret`,** the pages are locked, guarded and kept out of dumps, but remain in the kernel's direct
   map. `SecretMemory.isHiddenFromKernel()` tells which, and a fallback is logged once.
@@ -66,9 +68,9 @@ Every public path that handles secret bytes has a canary test: guarded memory wr
 guarded memory, an open secret, the hand-over copies, SHA-256 and HMAC-SHA256 with the canary as key and message,
 AES-256-GCM and XAES-256-GCM with the canary as the key and as the plaintext (encrypted and decrypted again; for
 XAES-256-GCM also the values derived from the key, L, K1 and the per-message key, none of which may be in the dump),
-PBKDF2 and Argon2id with the canary as the password, and TLS in both directions. A child JVM gets a random 48-character canary only through that
-path, uses it, checksums it
-in place to show it really read it, closes everything and dumps its whole heap, unreachable objects included. The test
+PBKDF2 and Argon2id with the canary as the password, and TLS in both directions. A child JVM gets a random
+48-character canary only through that path, uses it, checksums it in place to show it really read it, closes
+everything and dumps its whole heap, unreachable objects included. The test
 fails if the dump holds a copy of the canary in ASCII or UTF-8, UTF-16 (either byte order), hex (lower or upper case),
 Base64 or Base64url (at each of its three alignments). Each encoded form is searched for three 24-byte windows of it,
 at its start, middle and end, so a copy of most of the canary is found as well as a whole one. The harness proves

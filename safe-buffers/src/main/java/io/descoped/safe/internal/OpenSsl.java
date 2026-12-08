@@ -107,7 +107,7 @@ public final class OpenSsl {
     public final MethodHandle cipherCtxFree;
     public final MethodHandle cipherCtxCtrl;
     public final MethodHandle aes256Gcm;
-    /** AES-256 on single blocks, for the key derivation of XAES-256-GCM. */
+    /** AES-256 on single blocks, without padding, for the key derivation of XAES-256-GCM: the cipher and the switch. */
     public final MethodHandle aes256Ecb;
     public final MethodHandle cipherCtxSetPadding;
     public final MethodHandle encryptInit;

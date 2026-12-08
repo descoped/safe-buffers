@@ -188,6 +188,7 @@ public final class XAes256Gcm {
             MemorySegment l = scratch.asSlice(L, BLOCK);
             MemorySegment blocks = scratch.asSlice(BLOCKS, 2L * BLOCK);
             // L: the zero block, which the first input block holds until it is filled
+            blocks.asSlice(0, BLOCK).fill((byte) 0);
             encryptBlocks(ssl, ctx, l, blocks.asSlice(0, BLOCK), outLength);
             MemorySegment k1 = scratch.asSlice(K1, BLOCK);
             int carry = 0;
