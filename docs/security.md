@@ -40,10 +40,11 @@ A secret in an error | Messages say what failed, never a value.
   keeps one. Prefer `withSegment`, or a short `withChars` that hands the array to an API that does not keep it.
 - **Data that is not secret.** `XAes256Gcm.decryptNotSecret` writes the plaintext to the caller's heap array, for a
   document whose confidentiality the encryption protects at rest but which the caller keeps on the heap anyway. Its
-  tag is verified before anything is written there, and the array is zeroed if anything fails. If the ciphertext
-  changes during the call, the second pass may write plaintext that has not been verified before the final check
-  zeroes it, and the garbage collector may copy the array meanwhile. Once the call returns, the plaintext is the
-  caller's, on the heap; it is for data that is not secret, never for a key.
+  tag is verified before anything is written there, and what it wrote there is zeroed if the decryption fails (a
+  refused argument leaves it untouched: nothing was written). If the ciphertext changes during the call, the second
+  pass may write plaintext that has not been verified before the final check zeroes it, and the garbage collector may
+  copy the array meanwhile. Once the call returns, the plaintext is the caller's, on the heap; it is for data that is
+  not secret, never for a key.
 - **Code running in the process.** An attacker who can run code in the JVM, attach a debugger or agent, or read the
   process's memory as its user or as root can read a value while it is mapped. Guarded memory makes accidents and
   dumps safe. It is not a sandbox against code that already runs inside the process.
