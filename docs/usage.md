@@ -241,17 +241,21 @@ try (SigningKey dpop = SigningKey.generate(SigningKey.Type.EC_P256)) {
 ```
 
 - **Keys**: RSA of 2048 to 16384 bits, EC on P-256 and Ed25519. A key of another kind or size is refused, and so is
-  one whose private and public halves do not belong together.
+  one whose private and public halves do not belong together. Checking an RSA key tests its primes: a tenth of a
+  second at 4096 bits, but over ten seconds at 16384. Read a key once and keep it.
 - **Reading**: `fromPkcs8` takes unencrypted PKCS#8, DER or PEM (`-----BEGIN PRIVATE KEY-----`; text around the block
-  and blocks of other kinds, such as certificates, are skipped, and the Base64 lines may end in LF or CRLF). `fromJwk`
-  takes a private JWK: RSA with all its CRT values, EC on P-256 or OKP on Ed25519. A JWK's
-  `alg` restricts the key to that algorithm; a `use` other than `sig`, `key_ops` without `sign`, or an `alg` the key
-  does not sign with is refused. PKCS#12, encrypted PKCS#8 and the legacy `RSA PRIVATE KEY` and `EC PRIVATE KEY` PEM
-  forms are not read: convert a key once, for example `openssl pkcs12 -in bundle.p12 -nocerts -nodes | openssl pkcs8
-  -topk8 -nocrypt -out key.pem`, and keep the result as a secret.
+  and blocks of other kinds, such as certificates, are skipped, and the Base64 lines may end in LF or CRLF; a PEM with
+  more than one private key is refused). `fromJwk` takes a private JWK: RSA with all its CRT values, EC on P-256 or
+  OKP on Ed25519; one that has members of two kinds, such as a `crv` on RSA, is refused. A JWK's `alg` restricts the
+  key to that algorithm; a `use` other than `sig`, `key_ops` without `sign`, or an `alg` the key does not sign with is
+  refused. RSA-PSS keys (`id-RSASSA-PSS`) are not read: an ordinary RSA key signs PS256. PKCS#12, encrypted PKCS#8 and
+  the legacy `RSA PRIVATE KEY` and `EC PRIVATE KEY` PEM forms are not read: convert a key once, for example
+  `openssl pkcs12 -in bundle.p12 -nocerts -nodes | openssl pkcs8 -topk8 -nocrypt -out key.pem`, and keep the result as
+  a secret.
 - **Generating**: `generate(Type.EC_P256)` or `generate(Type.ED25519)`; RSA keys are read, not generated.
 - **Signing**: `PS256` (RSASSA-PSS, SHA-256, a 32-byte salt), `ES256` (JOSE's 64-byte `r || s`, not DER) and `EdDSA`
-  (Ed25519). `key.algorithms()` tells which a key signs with.
+  (Ed25519). `key.algorithms()` lists those a key signs with, best first: pick the first one the other side also
+  takes.
 - **The public key** is the JDK's `PublicKey`, to verify with, to compare with a certificate's, or to write a public
   JWK from.
 

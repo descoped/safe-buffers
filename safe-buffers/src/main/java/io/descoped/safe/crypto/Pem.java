@@ -11,7 +11,8 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 /**
  * PEM (RFC 7468) of an unencrypted PKCS#8 private key, {@code -----BEGIN PRIVATE KEY-----}, decoded in native memory.
  * Text around the block (such as {@code openssl pkcs12}'s bag attributes) and blocks of other kinds (such as the
- * certificates {@code openssl pkcs12 -nodes} writes before the key) are skipped; inside the key's block, the Base64
+ * certificates {@code openssl pkcs12 -nodes} writes before the key) are skipped; a second private key block is
+ * refused. Inside the key's block, the Base64
  * lines may end in LF or CRLF and hold spaces or tabs. The search for the markers and the line ends branches on
  * {@code -} and whitespace only, which the Base64 body never holds; the body is decoded in constant time.
  */
@@ -35,12 +36,19 @@ final class Pem {
         return indexOf(text, BEGIN, 0) >= 0;
     }
 
-    /** The DER inside {@code text}'s private key block, in {@code scratch}. */
+    /**
+     * The DER inside {@code text}'s private key block, in {@code scratch}. A second private key block, of any form, is
+     * refused: which key was meant is not for this class to guess.
+     */
     static MemorySegment decode(MemorySegment text, Scratch scratch) {
+        MemorySegment der = null;
         long from = 0;
         while (true) {
             long begin = indexOf(text, BEGIN, from);
             if (begin < 0) {
+                if (der != null) {
+                    return der;
+                }
                 throw new IllegalArgumentException(from == 0
                         ? "The key is neither PKCS#8 DER nor PEM: no -----BEGIN line"
                         : "The PEM holds no -----BEGIN " + LABEL + "----- block");
@@ -51,27 +59,35 @@ final class Pem {
                 throw new IllegalArgumentException("The PEM's -----BEGIN line does not end");
             }
             MemorySegment label = text.asSlice(labelStart, labelEnd - labelStart);
-            if (is(label, LABEL)) {
-                return body(text, labelEnd + DASHES.length, scratch);
+            boolean key = is(label, LABEL);
+            String refusal = key ? null : refusal(label);
+            if (der != null && (key || refusal != null)) {
+                throw new IllegalArgumentException("The PEM holds more than one private key");
             }
-            String refusal = refusal(label);
             if (refusal != null) {
                 throw new IllegalArgumentException(refusal);
             }
-            // Another kind of block, such as a CERTIFICATE: on past its END line
-            long end = indexOf(text, END_OF_ANY, labelEnd + DASHES.length);
-            if (end < 0) {
-                throw new IllegalArgumentException("The PEM holds no -----BEGIN " + LABEL + "----- block");
+            long body = labelEnd + DASHES.length;
+            if (key) {
+                long end = indexOf(text, END, body);
+                if (end < 0) {
+                    throw new IllegalArgumentException("The PEM has no -----END " + LABEL + "----- line");
+                }
+                der = body(text, body, end, scratch);
+                from = end + END.length;
+            } else {
+                // Another kind of block, such as a CERTIFICATE: on past its END line
+                long end = indexOf(text, END_OF_ANY, body);
+                if (end < 0) {
+                    throw new IllegalArgumentException("A PEM block (-----BEGIN line at byte " + begin
+                            + ") has no -----END line");
+                }
+                from = end + END_OF_ANY.length;
             }
-            from = end + END_OF_ANY.length;
         }
     }
 
-    private static MemorySegment body(MemorySegment text, long body, Scratch scratch) {
-        long end = indexOf(text, END, body);
-        if (end < 0) {
-            throw new IllegalArgumentException("The PEM has no -----END " + LABEL + "----- line");
-        }
+    private static MemorySegment body(MemorySegment text, long body, long end, Scratch scratch) {
         MemorySegment base64 = scratch.allocate(end - body);
         long length = 0;
         for (long i = body; i < end; i++) {

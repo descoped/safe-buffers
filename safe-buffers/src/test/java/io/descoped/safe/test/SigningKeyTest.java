@@ -36,7 +36,6 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -248,6 +247,23 @@ class SigningKeyTest {
         assertEquals("The key is not PKCS#8 (PrivateKeyInfo)", refusal("0 and no PEM"));
     }
 
+    /** Two keys in one PEM, say an old and a new one: which was meant is not guessed, whatever the second's form. */
+    @Test
+    void aPemWithTwoKeysIsRefused() {
+        String first = pem(ec.getPrivate().getEncoded(), "\n", 64);
+        String certificate = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+        String body = Base64.getMimeEncoder().encodeToString(rsa.getPrivate().getEncoded());
+        for (String label : List.of("PRIVATE KEY", "ENCRYPTED PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY")) {
+            String second = "-----BEGIN " + label + "-----\n" + body + "\n-----END " + label + "-----\n";
+            assertEquals("The PEM holds more than one private key", refusal(first + certificate + second), label);
+        }
+        try (SigningKey key = pkcs8((first + certificate).getBytes(StandardCharsets.US_ASCII))) {
+            assertEquals(SigningKey.Type.EC_P256, key.type());
+        }
+        String unended = first + "-----BEGIN CERTIFICATE-----\nMIIB\n";
+        assertTrue(refusal(unended).contains("has no -----END line"));
+    }
+
     private String refusal(String text) {
         byte[] bytes = text.getBytes(StandardCharsets.US_ASCII);
         return assertThrows(IllegalArgumentException.class, () -> readPkcs8(bytes)).getMessage();
@@ -285,6 +301,11 @@ class SigningKeyTest {
         byte[] ed448 = KeyPairGenerator.getInstance("Ed448").generateKeyPair().getPrivate().getEncoded();
         assertTrue(assertThrows(IllegalArgumentException.class, () -> readPkcs8(ed448)).getMessage()
                 .startsWith("An RSA, EC P-256 or Ed25519 key is read"));
+        KeyPairGenerator pss = KeyPairGenerator.getInstance("RSASSA-PSS");
+        pss.initialize(2048);
+        byte[] rsaPss = pss.generateKeyPair().getPrivate().getEncoded();
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> readPkcs8(rsaPss)).getMessage()
+                .startsWith("An RSA-PSS key (id-RSASSA-PSS) is not read"));
     }
 
     @Test
@@ -395,17 +416,17 @@ class SigningKeyTest {
         String extra = ",\"kid\":\"a\\\"b\\u00e9\",\"x5c\":[\"MIIB\",\"MIIC\"],\"nested\":{\"a\":[1,-2.5e3,true,"
                 + "false,null,{}],\"b\":[]},\"exp\":1700000000 , \"key_ops\" : [ \"sign\" , \"verify\" ] ";
         try (SigningKey key = jwk("  \n" + json(ecMembers(ec), extra) + "\n")) {
-            assertEquals(Set.of(SignatureAlgorithm.ES256), key.algorithms());
+            assertEquals(List.of(SignatureAlgorithm.ES256), key.algorithms());
         }
     }
 
     @Test
     void anAlgRestrictsTheKeyAndMustFitIt() {
         try (SigningKey key = jwk(json(ed25519Members(ed25519), ",\"alg\":\"Ed25519\",\"use\":\"sig\""))) {
-            assertEquals(Set.of(SignatureAlgorithm.EDDSA), key.algorithms());
+            assertEquals(List.of(SignatureAlgorithm.EDDSA), key.algorithms());
         }
         try (SigningKey key = jwk(json(rsaMembers(), ",\"alg\":\"PS256\""))) {
-            assertEquals(Set.of(SignatureAlgorithm.PS256), key.algorithms());
+            assertEquals(List.of(SignatureAlgorithm.PS256), key.algorithms());
         }
         assertEquals("The JWK's alg is not one of [PS256]", jwkRefusal(json(rsaMembers(), ",\"alg\":\"ES256\"")));
         assertEquals("The JWK's alg is not one of [ES256]", jwkRefusal(json(ecMembers(ec), ",\"alg\":\"none\"")));
@@ -437,6 +458,16 @@ class SigningKeyTest {
         Map<String, String> otherEd = ed25519Members(KeyPairGenerator.getInstance("Ed25519").generateKeyPair());
         assertEquals("The JWK's x is not the public key of its d",
                 jwkRefusal(json(with(ed25519Members(ed25519), "x", otherEd.get("x")), "")));
+    }
+
+    /** A JWK that names two kinds of key is a mistake, not one of them. */
+    @Test
+    void aJwkOfTwoKindsIsRefused() {
+        assertEquals("The JWK's kty is RSA, but it has crv", jwkRefusal(json(with(rsaMembers(), "crv", "P-256"), "")));
+        assertEquals("The JWK's kty is EC, but it has n",
+                jwkRefusal(json(with(ecMembers(ec), "n", rsaMembers().get("n")), "")));
+        assertEquals("The JWK's kty is OKP, but it has y",
+                jwkRefusal(json(with(ed25519Members(ed25519), "y", ecMembers(ec).get("y")), "")));
     }
 
     /** The refusal's message, which must hold no piece of the JWK's {@code d}. */
