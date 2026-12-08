@@ -4,6 +4,7 @@ import io.descoped.safe.SafeBuffersException;
 import io.descoped.safe.Secret;
 import io.descoped.safe.SecretMemory;
 import io.descoped.safe.internal.OpenSsl;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -166,7 +167,7 @@ public final class Aes256Gcm {
      * {@code null}, only whether the tag verifies: the plaintext goes through a small native buffer, wiped after.
      */
     static void open(MemorySegment key, MemorySegment nonce, List<MemorySegment> associatedData,
-                     MemorySegment ciphertext, MemorySegment plaintext) {
+                     MemorySegment ciphertext, @Nullable MemorySegment plaintext) {
         long length = ciphertext.byteSize() - TAG_LENGTH;
         OpenSsl ssl = OpenSsl.get();
         ssl.clearErrors();
@@ -314,6 +315,10 @@ public final class Aes256Gcm {
                 MemorySegment to = sink.asSlice(0, size);
                 int length = (int) size;
                 check(ssl, call(() -> (int) handle.invokeExact(ctx, to, outLength, from, length)), "process the data");
+                if (outLength.get(JAVA_INT, 0) != length) {
+                    throw new SafeBuffersException("AES-256-GCM wrote " + outLength.get(JAVA_INT, 0) + " bytes for "
+                            + length);
+                }
             }
         } finally {
             sink.fill((byte) 0);

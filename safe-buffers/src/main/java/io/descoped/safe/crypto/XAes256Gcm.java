@@ -118,8 +118,7 @@ public final class XAes256Gcm {
      */
     public static void decrypt(MemorySegment key, MemorySegment nonce, List<MemorySegment> associatedData,
                                MemorySegment ciphertext, MemorySegment out) {
-        Segments.secret(out, Segments.OUTPUT);
-        checkDecryption(key, nonce, associatedData, ciphertext, out);
+        checkDecryption(key, nonce, associatedData, ciphertext, out, true);
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment scratch = arena.allocate(SCRATCH);
             try {
@@ -162,7 +161,7 @@ public final class XAes256Gcm {
      */
     public static void decryptNotSecret(MemorySegment key, MemorySegment nonce, List<MemorySegment> associatedData,
                                         MemorySegment ciphertext, MemorySegment out) {
-        long length = checkDecryption(key, nonce, associatedData, ciphertext, out);
+        long length = checkDecryption(key, nonce, associatedData, ciphertext, out, false);
         MemorySegment plaintext = out.asSlice(0, length);
         boolean verified = false;
         try (Arena arena = Arena.ofConfined()) {
@@ -210,9 +209,9 @@ public final class XAes256Gcm {
         }));
     }
 
-    /** The checks both decryptions make; the plaintext's length. */
+    /** The checks both decryptions make, in {@link Aes256Gcm}'s order; the plaintext's length. */
     private static long checkDecryption(MemorySegment key, MemorySegment nonce, List<MemorySegment> associatedData,
-                                        MemorySegment ciphertext, MemorySegment out) {
+                                        MemorySegment ciphertext, MemorySegment out, boolean nativeOut) {
         Aes256Gcm.checkKey(key);
         Objects.requireNonNull(nonce, "nonce");
         if (nonce.byteSize() != NONCE_LENGTH) {
@@ -221,6 +220,9 @@ public final class XAes256Gcm {
         }
         Aes256Gcm.checkAssociatedData(associatedData);
         long length = Aes256Gcm.plaintextLength(ciphertext);
+        if (nativeOut) {
+            Segments.secret(out, Segments.OUTPUT);
+        }
         Segments.writable(out, Segments.OUTPUT, length);
         Segments.separate(out.asSlice(0, length), Segments.OUTPUT, Aes256Gcm.read(key, ciphertext, associatedData));
         return length;
