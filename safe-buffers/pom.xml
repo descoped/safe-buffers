@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.descoped.safe</groupId>
+        <artifactId>safe-buffers-project</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>safe-buffers</artifactId>
+    <packaging>jar</packaging>
+
+    <name>Safe Buffers</name>
+    <description>Secrets in guarded native memory, never on the Java heap, and the cryptography and TLS that work on
+        them through the system's OpenSSL 3.</description>
+
+    <dependencies>
+        <!-- Nullness annotations for Kotlin: needed only to compile this module. Kotlin reads them from the class files
+             without the jar, and javac ignores them, so no user needs JSpecify (requires static, not transitive). -->
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+            <version>${jspecify.version}</version>
+            <optional>true</optional>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>
