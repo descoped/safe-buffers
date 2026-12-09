@@ -21,8 +21,8 @@ algorithms, modes or formats beyond that one, and no path for data a user wrote 
 deals with it in its own code.
 
 The keys of `io.descoped.safe.crypto` are 256 bits only, which keeps them strong against a quantum computer; TLS
-also offers AES-128-GCM, which every TLS 1.3 server must support. On OpenSSL 3.5 or later, TLS takes a hybrid
-post-quantum key exchange. The signatures are classical; the
+prefers 256-bit keys and offers AES-128-GCM last, since every TLS 1.3 server must support it. On OpenSSL 3.5 or
+later, TLS takes a hybrid post-quantum key exchange. The signatures are classical; the
 [security model](security.md#against-a-quantum-computer) says what that means.
 
 ## What a version promises
