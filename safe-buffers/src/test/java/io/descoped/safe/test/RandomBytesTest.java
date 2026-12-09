@@ -51,8 +51,9 @@ class RandomBytesTest {
 
     @Test
     void privateBytesNeverGoToTheHeap() {
+        MemorySegment heap = MemorySegment.ofArray(new byte[32]);
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> RandomBytes.fillPrivate(MemorySegment.ofArray(new byte[32])));
+                () -> RandomBytes.fillPrivate(heap));
         assertTrue(e.getMessage().startsWith("The output must be in native memory"), e.getMessage());
         try (SecretMemory memory = SecretMemory.create(Map.of())) {
             assertThrows(IllegalArgumentException.class, () -> RandomBytes.secret(memory, -1));

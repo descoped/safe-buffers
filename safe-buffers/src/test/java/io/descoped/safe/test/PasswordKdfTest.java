@@ -84,36 +84,38 @@ class PasswordKdfTest {
 
     @Test
     void pbkdf2RefusesWeakParameters() {
-        byte[] salt = new byte[16];
+        MemorySegment salt = heap(new byte[16]);
+        MemorySegment shortSalt = heap(new byte[15]);
         try (Secret password = password("password")) {
             assertEquals("PBKDF2 needs at least 600000 iterations, not 599999",
                     assertThrows(IllegalArgumentException.class,
-                            () -> Pbkdf2.derive(memory, password, heap(salt), 599_999, 32)).getMessage());
+                            () -> Pbkdf2.derive(memory, password, salt, 599_999, 32)).getMessage());
             assertEquals("A salt is at least 16 bytes, not 15", assertThrows(IllegalArgumentException.class,
-                    () -> Pbkdf2.derive(memory, password, heap(new byte[15]), 600_000, 32)).getMessage());
+                    () -> Pbkdf2.derive(memory, password, shortSalt, 600_000, 32)).getMessage());
             assertEquals("The key needs at least 16 bytes, not 15", assertThrows(IllegalArgumentException.class,
-                    () -> Pbkdf2.derive(memory, password, heap(salt), 600_000, 15)).getMessage());
+                    () -> Pbkdf2.derive(memory, password, salt, 600_000, 15)).getMessage());
         }
         try (Secret empty = memory.fromBytes(new byte[0])) {
             assertEquals("The password is empty", assertThrows(IllegalArgumentException.class,
-                    () -> Pbkdf2.derive(memory, empty, heap(salt), 600_000, 32)).getMessage());
+                    () -> Pbkdf2.derive(memory, empty, salt, 600_000, 32)).getMessage());
         }
     }
 
     /** The raw shapes take a password and write a key only in native memory. */
     @Test
     void secretsOnTheHeapAreRefused() {
-        byte[] salt = new byte[16];
+        MemorySegment salt = heap(new byte[16]);
+        MemorySegment heapPassword = heap("password".getBytes(StandardCharsets.UTF_8));
+        MemorySegment heapKey = heap(new byte[32]);
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(32);
             IllegalArgumentException password = assertThrows(IllegalArgumentException.class,
-                    () -> Pbkdf2.derive(heap("password".getBytes(StandardCharsets.UTF_8)), heap(salt), 600_000, out));
+                    () -> Pbkdf2.derive(heapPassword, salt, 600_000, out));
             assertTrue(password.getMessage().startsWith("The password must be in native memory"),
                     password.getMessage());
             MemorySegment nativePassword = arena.allocateFrom("password");
             IllegalArgumentException key = assertThrows(IllegalArgumentException.class,
-                    () -> Argon2id.derive(nativePassword, heap(salt), Argon2id.Parameters.RECOMMENDED,
-                            heap(new byte[32])));
+                    () -> Argon2id.derive(nativePassword, salt, Argon2id.Parameters.RECOMMENDED, heapKey));
             assertTrue(key.getMessage().startsWith("The output must be in native memory"), key.getMessage());
         }
     }
@@ -126,15 +128,17 @@ class PasswordKdfTest {
             buffer.fill((byte) 'p');
             MemorySegment password = buffer.asSlice(0, 16);
             MemorySegment salt = buffer.asSlice(16, 16);
+            MemorySegment acrossPassword = buffer.asSlice(8, 32);
+            MemorySegment acrossSalt = buffer.asSlice(24, 32);
             IllegalArgumentException overPassword = assertThrows(IllegalArgumentException.class,
-                    () -> Pbkdf2.derive(password, salt, 600_000, buffer.asSlice(8, 32)));
+                    () -> Pbkdf2.derive(password, salt, 600_000, acrossPassword));
             assertEquals("The output overlaps the memory the call reads", overPassword.getMessage());
             IllegalArgumentException overSalt = assertThrows(IllegalArgumentException.class,
-                    () -> Pbkdf2.derive(password, salt, 600_000, buffer.asSlice(24, 32)));
+                    () -> Pbkdf2.derive(password, salt, 600_000, acrossSalt));
             assertEquals("The output overlaps the memory the call reads", overSalt.getMessage());
             Pbkdf2.derive(password, salt, 600_000, buffer.asSlice(32, 32));
             IllegalArgumentException argon2 = assertThrows(IllegalArgumentException.class,
-                    () -> Argon2id.derive(password, salt, Argon2id.Parameters.RECOMMENDED, buffer.asSlice(8, 32)));
+                    () -> Argon2id.derive(password, salt, Argon2id.Parameters.RECOMMENDED, acrossPassword));
             assertEquals("The output overlaps the memory the call reads", argon2.getMessage());
         }
     }
@@ -142,7 +146,7 @@ class PasswordKdfTest {
     /** Argon2id with OpenSSL 3.2 or later; otherwise asserts the refusal, or fails where it is required. */
     private boolean argon2Available() {
         try (Secret password = password("probe");
-             Secret _ = Argon2id.derive(memory, password, heap(new byte[16]),
+             var _ = Argon2id.derive(memory, password, heap(new byte[16]),
                      new Argon2id.Parameters(Argon2id.Parameters.MIN_MEMORY_KIB, 2, 1), 16)) {
             return true;
         } catch (SafeBuffersException e) {
@@ -189,10 +193,11 @@ class PasswordKdfTest {
         assertEquals("Argon2id needs at least 24000 KiB of memory, not 20000",
                 assertThrows(IllegalArgumentException.class,
                         () -> new Argon2id.Parameters(20_000, 2, 3000)).getMessage());
+        MemorySegment shortSalt = heap(new byte[15]);
         try (Secret password = password("password")) {
             assertEquals("A salt is at least 16 bytes, not 15", assertThrows(IllegalArgumentException.class,
-                    () -> Argon2id.derive(memory, password, heap(new byte[15]), Argon2id.Parameters.RECOMMENDED,
-                            32)).getMessage());
+                    () -> Argon2id.derive(memory, password, shortSalt, Argon2id.Parameters.RECOMMENDED, 32))
+                    .getMessage());
         }
     }
 

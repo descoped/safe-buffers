@@ -95,7 +95,7 @@ public final class Argon2id {
             throw new SafeBuffersException("Argon2id needs OpenSSL 3.2 or later; this is OpenSSL "
                     + (version >>> 28 & 0xF) + "." + (version >>> 20 & 0xFF) + "." + (version >>> 4 & 0xFF));
         }
-        PasswordKdf.derive("ARGON2ID", "Argon2id", password, salt, Map.of(
+        PasswordKdf.derive(PasswordKdf.Kdf.ARGON2ID, password, salt, Map.of(
                 "iter", parameters.passes(),
                 "lanes", parameters.lanes(),
                 "memcost", parameters.memoryKiB(),

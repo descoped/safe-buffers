@@ -84,7 +84,7 @@ public final class SoakProbe {
                         case 6 -> XAes256Gcm.decrypt(memory, secretKey, nonceBytes, List.of(), ciphertext).close();
                         default -> XAes256Gcm.decrypt(memory, secretKey, nonceBytes, List.of(), nativeBad).close();
                     }
-                } catch (AuthenticationException e) {
+                } catch (AuthenticationException _) {
                     failed++;
                 }
                 if (i % Math.max(1, calls / SAMPLES) == 0) {

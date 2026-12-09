@@ -226,17 +226,22 @@ class Aes256GcmTest {
             assertTrue(e.getMessage().startsWith("Authentication failed"), e.getMessage());
             assertArrayEquals(new byte[(int) out.byteSize()], out.toArray(ValueLayout.JAVA_BYTE));
         }
+        MemorySegment nonceSegment = heap(nonce);
+        List<MemorySegment> aadSegments = List.of(heap(aad));
+        MemorySegment ciphertextSegment = heap(ciphertext);
         assertThrows(AuthenticationException.class,
-                () -> Aes256Gcm.decrypt(memory, key, heap(nonce), List.of(heap(aad)), heap(ciphertext)));
+                () -> Aes256Gcm.decrypt(memory, key, nonceSegment, aadSegments, ciphertextSegment));
     }
 
     @Test
     void theWrongKeyFailsAuthentication() {
         Aes256Gcm.Nonce nonce = Aes256Gcm.nonce();
-        byte[] ciphertext = encrypt(nonce, List.of(), random(10));
+        MemorySegment ciphertext = heap(encrypt(nonce, List.of(), random(10)));
+        MemorySegment nonceBytes = heap(nonce.bytes());
+        List<MemorySegment> noAad = List.of();
         try (Secret other = RandomBytes.secret(memory, Aes256Gcm.KEY_LENGTH)) {
             assertThrows(AuthenticationException.class,
-                    () -> Aes256Gcm.decrypt(memory, other, heap(nonce.bytes()), List.of(), heap(ciphertext)));
+                    () -> Aes256Gcm.decrypt(memory, other, nonceBytes, noAad, ciphertext));
         }
     }
 
@@ -246,8 +251,10 @@ class Aes256GcmTest {
         assertFalse(nonce.isSpent());
         encrypt(nonce, List.of(), random(5));
         assertTrue(nonce.isSpent());
+        List<MemorySegment> noAad = List.of();
+        byte[] plaintext = random(5);
         IllegalStateException e = assertThrows(IllegalStateException.class,
-                () -> encrypt(nonce, List.of(), random(5)));
+                () -> encrypt(nonce, noAad, plaintext));
         assertEquals("This nonce was used already: a GCM nonce is used once", e.getMessage());
     }
 
@@ -261,7 +268,9 @@ class Aes256GcmTest {
                     return null;
                 }));
         assertTrue(nonce.isSpent());
-        assertThrows(IllegalStateException.class, () -> encrypt(nonce, List.of(), random(5)));
+        List<MemorySegment> noAad = List.of();
+        byte[] plaintext = random(5);
+        assertThrows(IllegalStateException.class, () -> encrypt(nonce, noAad, plaintext));
     }
 
     @Test
@@ -308,9 +317,13 @@ class Aes256GcmTest {
 
     @Test
     void theKeyMustBe32BytesOfNativeMemory() {
+        MemorySegment heapKey = heap(new byte[32]);
+        Aes256Gcm.Nonce nonce = Aes256Gcm.nonce();
+        List<MemorySegment> noAad = List.of();
+        MemorySegment empty = heap(new byte[0]);
+        MemorySegment out = heap(new byte[16]);
         IllegalArgumentException onHeap = assertThrows(IllegalArgumentException.class,
-                () -> Aes256Gcm.encrypt(heap(new byte[32]), Aes256Gcm.nonce(), List.of(), heap(new byte[0]),
-                        heap(new byte[16])));
+                () -> Aes256Gcm.encrypt(heapKey, nonce, noAad, empty, out));
         assertTrue(onHeap.getMessage().contains("native memory"), onHeap.getMessage());
         try (Secret shortKey = memory.fromBytes(new byte[16])) {
             IllegalArgumentException length = assertThrows(IllegalArgumentException.class,
@@ -392,8 +405,11 @@ class Aes256GcmTest {
                     }));
             assertEquals("The output overlaps the memory the call reads", inPlace.getMessage());
             MemorySegment rawKey = arena.allocateFrom(ValueLayout.JAVA_BYTE, keyBytes());
+            MemorySegment nonceBytes = heap(nonce.bytes());
+            List<MemorySegment> noAad = List.of();
+            MemorySegment sealed = heap(ciphertext);
             IllegalArgumentException overKey = assertThrows(IllegalArgumentException.class,
-                    () -> Aes256Gcm.decrypt(rawKey, heap(nonce.bytes()), List.of(), heap(ciphertext), rawKey));
+                    () -> Aes256Gcm.decrypt(rawKey, nonceBytes, noAad, sealed, rawKey));
             assertEquals("The output overlaps the memory the call reads", overKey.getMessage());
             assertArrayEquals(keyBytes(), rawKey.toArray(ValueLayout.JAVA_BYTE));
             MemorySegment aad = buffer.asSlice(ciphertext.length, 8);
@@ -415,10 +431,15 @@ class Aes256GcmTest {
 
     @Test
     void malformedInputIsNotAnAuthenticationFailure() {
+        List<MemorySegment> noAad = List.of();
+        MemorySegment shortNonce = heap(new byte[12]);
+        MemorySegment shorterThanATag = heap(new byte[15]);
+        MemorySegment longNonce = heap(new byte[16]);
+        MemorySegment ciphertext = heap(new byte[32]);
         assertThrows(IllegalArgumentException.class,
-                () -> Aes256Gcm.decrypt(memory, key, heap(new byte[12]), List.of(), heap(new byte[15])));
+                () -> Aes256Gcm.decrypt(memory, key, shortNonce, noAad, shorterThanATag));
         assertThrows(IllegalArgumentException.class,
-                () -> Aes256Gcm.decrypt(memory, key, heap(new byte[16]), List.of(), heap(new byte[32])));
+                () -> Aes256Gcm.decrypt(memory, key, longNonce, noAad, ciphertext));
         IllegalArgumentException shortOut = assertThrows(IllegalArgumentException.class, () -> key.withSegment(k -> {
             Aes256Gcm.encrypt(k, Aes256Gcm.nonce(), List.of(), heap(new byte[4]), heap(new byte[19]));
             return null;
