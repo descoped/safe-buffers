@@ -86,4 +86,6 @@ itself.
 The cryptography and TLS use the system's OpenSSL 3, which the application's platform provides: on Linux the
 system's `libcrypto.so.3` and `libssl.so.3`, on macOS only Homebrew's `openssl@3`. Argon2id needs
 OpenSSL 3.2 or later, and TLS's hybrid post-quantum key exchange needs 3.5 or later. safe-buffers bundles no native
-library and does not choose the OpenSSL version.
+library and does not choose the OpenSSL version. It does set TLS's versions, ciphers and groups and a minimum
+security level itself, so a system's OpenSSL configuration does not change them, except to raise the security level
+([Using safe-buffers](usage.md#tls-iodescopedsafetls)).

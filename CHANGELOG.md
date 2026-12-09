@@ -33,10 +33,12 @@ Not released yet. The first release.
   as the JDK's `PublicKey`.
 - `io.descoped.safe.crypto.RandomBytes`: random keys straight into guarded memory, and public random bytes for salts.
 - `io.descoped.safe.tls`: a TLS client through OpenSSL on memory buffers, so plaintext never passes through the heap.
-  On OpenSSL 3.5 or later, it offers the hybrid post-quantum X25519MLKEM768, which a server that takes it gets,
-  unless the system's OpenSSL configuration removes it. It offers 256-bit keys first (AES-256-GCM,
-  ChaCha20-Poly1305) and AES-128-GCM last. A session is confined to the thread that opened it, and refuses a
-  read-only buffer to write into.
+  On OpenSSL 3.5 or later, it offers the hybrid post-quantum X25519MLKEM768, which a server that takes it gets. It
+  offers 256-bit keys first (AES-256-GCM, ChaCha20-Poly1305) and AES-128-GCM last, ECDHE only, and an OpenSSL
+  security level of at least 2: the same on every platform, whatever the system's OpenSSL configuration says.
+  `TlsContext.Version.TLS_1_3` refuses servers that speak only TLS 1.2. Tested against the JDK's TLS on JDK 25 and
+  the newest JDK, with OpenSSL 3.0 and 3.5. A session is confined to the thread that opened it, and refuses a
+  read-only buffer to write into; a context or session never closed is freed by the garbage collector, and logged.
 - Post-quantum: the AES keys of `io.descoped.safe.crypto` are 256 bits only, and `docs/post-quantum.md` says what is
   quantum-resistant, what is hybrid, what is still classical, and against which standard.
 - `io.descoped.safe.tls.ClientKeyManager` and `SigningKeyProvider`: mutual TLS in the JDK's own TLS (`SSLSocket`,

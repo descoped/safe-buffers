@@ -46,6 +46,9 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
   (FIPS 203, the parameter set NIST recommends as the default) combined with X25519. A key from it stays secret as
   long as either of the two holds. A test pins it: with OpenSSL 3.5, a server that accepts only X25519MLKEM768
   completes the handshake. Classical groups are offered as well, for servers without it, and the server chooses.
+  The library sets the groups itself, so a system's OpenSSL configuration (`openssl.cnf`, a distribution's crypto
+  policy) does not remove it. `TlsContext.Version.TLS_1_3` refuses servers that speak only TLS 1.2, which has no
+  hybrid key exchange.
 - **256-bit keys first in TLS.** `TlsSession` offers AES-256-GCM and ChaCha20-Poly1305 before AES-128-GCM. A
   server that follows the client's order takes AES-256-GCM; one that goes by its own order may still choose
   AES-128-GCM, which every TLS 1.3 server must support. Tests check both: the client's preference, and that a server
@@ -64,12 +67,12 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
   after 2035. safe-buffers offers no post-quantum signature. A signature must hold only while it is checked, so
   recording one gains an attacker nothing later. The exception is a signature that must hold for years, such as a
   signed document or a long-lived token: that needs a post-quantum signature, from elsewhere.
-- **TLS on OpenSSL 3.0 to 3.4, and TLS 1.2.** The key exchange is classical (EC)DHE. Ubuntu 24.04 has OpenSSL 3.0;
+- **TLS on OpenSSL 3.0 to 3.4, and TLS 1.2.** The key exchange is classical ECDHE. Ubuntu 24.04 has OpenSSL 3.0;
   Debian 13 and current Homebrew have 3.5.
 - **TLS with a server that doesn't support X25519MLKEM768,** or that prefers a classical group. It gets classical
-  (EC)DHE, since the client still offers it to reach such servers.
-- **The system's OpenSSL configuration** (`openssl.cnf`, a distribution's crypto policy) can change the groups TLS
-  offers, and remove X25519MLKEM768.
+  ECDHE, since the client still offers it to reach such servers.
+- **OpenSSL without ML-KEM.** The hybrid needs OpenSSL's ML-KEM, from its default provider. A configuration that
+  loads only providers without it leaves the classical groups.
 - **TLS authentication.** The server's and the client's certificates and handshake signatures are classical (RSA
   or ECDSA), as the certificates are issued.
 
@@ -85,7 +88,7 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
 | X25519MLKEM768 | TLS 1.3, OpenSSL 3.5 or later; the JDK's TLS | ML-KEM-768 approved, the recommended default; a hybrid with it is allowed (SP 800-56C) | no: ML-KEM-1024 |
 | ChaCha20-Poly1305 | TLS | not a NIST standard (RFC 8439) | no |
 | AES-128-GCM | TLS, last | approved, category 1 | no |
-| (EC)DHE | TLS, besides the hybrid; OpenSSL before 3.5; TLS 1.2 | deprecated after 2030, disallowed after 2035 | no |
+| ECDHE | TLS, besides the hybrid; OpenSSL before 3.5; TLS 1.2 | deprecated after 2030, disallowed after 2035 | no |
 | PS256, RS256, ES256, EdDSA | `SigningKey`; mutual TLS with PS256 or RS256 (RSA keys) | deprecated after 2030, disallowed after 2035 | no: a post-quantum signature |
 
 So safe-buffers follows NIST's post-quantum guidance where it is post-quantum, and says where it is not. It does not
@@ -94,10 +97,10 @@ FIPS claim: it uses the system's OpenSSL, whatever that is configured with.
 
 ## What an application does
 
-- **Run OpenSSL 3.5 or later** wherever `TlsSession` is used, and check that the platform's OpenSSL configuration
-  keeps X25519MLKEM768.
-- **Prefer servers that speak TLS 1.3.** Only TLS 1.3 has the hybrid key exchange. `TlsSession` allows TLS 1.2 as
-  well and cannot be limited to 1.3, so a server that speaks only TLS 1.2 is reached with a classical key exchange.
+- **Run OpenSSL 3.5 or later** wherever `TlsSession` is used.
+- **Use TLS 1.3 only where every server speaks it**: `TlsContext.create(caFile, TlsContext.Version.TLS_1_3)`. Only
+  TLS 1.3 has the hybrid key exchange; the default context also reaches servers that speak only TLS 1.2, with a
+  classical key exchange.
 - **Run a current JDK** for the JDK's own TLS, and keep its default groups.
 - **Encrypt what must stay confidential for years** with `Aes256Gcm` or `XAes256Gcm`, and don't send its key under
   classical public-key cryptography.

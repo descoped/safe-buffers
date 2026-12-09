@@ -37,6 +37,7 @@ public final class OpenSsl {
     public static final int SSL_VERIFY_PEER = 1;
     public static final int SSL_CTRL_MODE = 33;
     public static final int SSL_CTRL_SET_TLSEXT_HOSTNAME = 55;
+    public static final int SSL_CTRL_SET_GROUPS_LIST = 92;
     public static final int SSL_CTRL_SET_MIN_PROTO_VERSION = 123;
     public static final int SSL_CTRL_SET_MAX_PROTO_VERSION = 124;
     public static final long SSL_MODE_RELEASE_BUFFERS = 0x10;
@@ -67,6 +68,8 @@ public final class OpenSsl {
     public final MethodHandle ctxSetOptions;
     public final MethodHandle ctxSetCiphersuites;
     public final MethodHandle ctxSetCipherList;
+    public final MethodHandle ctxGetSecurityLevel;
+    public final MethodHandle ctxSetSecurityLevel;
     public final MethodHandle ctxSetVerify;
     public final MethodHandle ctxSetDefaultVerifyPaths;
     public final MethodHandle ctxLoadVerifyLocations;
@@ -195,6 +198,8 @@ public final class OpenSsl {
         ctxSetOptions = b.bind("SSL_CTX_set_options", FunctionDescriptor.of(JAVA_LONG, ADDRESS, JAVA_LONG));
         ctxSetCiphersuites = b.bind("SSL_CTX_set_ciphersuites", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
         ctxSetCipherList = b.bind("SSL_CTX_set_cipher_list", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
+        ctxGetSecurityLevel = b.bind("SSL_CTX_get_security_level", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+        ctxSetSecurityLevel = b.bind("SSL_CTX_set_security_level", FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT));
         ctxSetVerify = b.bind("SSL_CTX_set_verify", FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT, ADDRESS));
         ctxSetDefaultVerifyPaths = b.bind("SSL_CTX_set_default_verify_paths",
                 FunctionDescriptor.of(JAVA_INT, ADDRESS));

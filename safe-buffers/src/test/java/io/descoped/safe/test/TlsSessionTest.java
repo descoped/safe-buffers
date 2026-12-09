@@ -1,6 +1,7 @@
 package io.descoped.safe.test;
 
 import io.descoped.safe.SafeBuffersException;
+import io.descoped.safe.test.TlsPeers.Pair;
 import io.descoped.safe.tls.TlsContext;
 import io.descoped.safe.tls.TlsSession;
 import org.junit.jupiter.api.BeforeAll;
@@ -9,27 +10,20 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
-import javax.net.ssl.SSLEngineResult;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLParameters;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
-import java.security.KeyStore;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.Random;
-import java.util.concurrent.TimeUnit;
 
+import static io.descoped.safe.test.TlsPeers.direct;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,12 +33,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link TlsSession} (OpenSSL) as a client against the JDK's {@link SSLEngine} as a server, in memory: the test moves
- * the records between them. Certificates are made by keytool; the client trusts them through a CA file.
+ * {@link TlsSession} (OpenSSL) as a client against the JDK's {@link SSLEngine} as a server ({@link TlsPeers}).
  */
 class TlsSessionTest {
 
-    private static final String PASSWORD = "changeit";
     /** Set (to anything) where OpenSSL 3.5 or later must be found, so that the hybrid key exchange cannot pass unrun. */
     static final String REQUIRE_HYBRID = "SAFE_BUFFERS_REQUIRE_HYBRID_TLS";
 
@@ -60,121 +52,11 @@ class TlsSessionTest {
     @BeforeAll
     static void certificates() throws IOException, InterruptedException, GeneralSecurityException {
         trusted = keys.resolve("trusted.pem");
-        server = server("server", "SAN=ip:127.0.0.1,dns:localhost", true);
-        untrusted = server("untrusted", "SAN=ip:127.0.0.1", false);
+        server = TlsPeers.server(keys, trusted, "server", "SAN=ip:127.0.0.1,dns:localhost", true, EC_P256);
+        untrusted = TlsPeers.server(keys, trusted, "untrusted", "SAN=ip:127.0.0.1", false, EC_P256);
     }
 
-    private static SSLContext server(String alias, String san, boolean trust)
-            throws IOException, InterruptedException, GeneralSecurityException {
-        Path store = keys.resolve(alias + ".p12");
-        Path certificate = keys.resolve(alias + ".pem");
-        keytool("-genkeypair", "-alias", alias, "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=" + alias,
-                "-ext", san, "-validity", "2", "-keystore", store.toString(), "-storetype", "PKCS12",
-                "-storepass", PASSWORD);
-        keytool("-exportcert", "-rfc", "-alias", alias, "-keystore", store.toString(), "-storepass", PASSWORD,
-                "-file", certificate.toString());
-        if (trust) {
-            Files.writeString(trusted, Files.readString(certificate, StandardCharsets.US_ASCII),
-                    StandardCharsets.US_ASCII, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-        }
-        KeyManagerFactory keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-        keyManagers.init(KeyStore.getInstance(store.toFile(), PASSWORD.toCharArray()), PASSWORD.toCharArray());
-        SSLContext context = SSLContext.getInstance("TLS");
-        context.init(keyManagers.getKeyManagers(), null, null);
-        return context;
-    }
-
-    private static void keytool(String... arguments) throws IOException, InterruptedException {
-        List<String> command = new ArrayList<>();
-        command.add(Path.of(System.getProperty("java.home"), "bin", "keytool").toString());
-        command.addAll(List.of(arguments));
-        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertTrue(process.waitFor(60, TimeUnit.SECONDS), "keytool finishes");
-        assertEquals(0, process.exitValue(), output);
-    }
-
-    /** A connected pair: an OpenSSL client and a JDK server. */
-    private static final class Pair {
-        final TlsSession client;
-        final SSLEngine engine;
-        final ByteBuffer serverApp = ByteBuffer.allocate(256 * 1024);
-
-        Pair(TlsSession client, SSLContext serverContext) {
-            this.client = client;
-            this.engine = serverContext.createSSLEngine();
-            engine.setUseClientMode(false);
-        }
-
-        /** Moves what the client has to send into the server. */
-        void toServer() throws IOException {
-            ByteBuffer records = ByteBuffer.allocateDirect(256 * 1024);
-            while (client.hasOutput()) {
-                client.drain(records);
-            }
-            records.flip();
-            while (records.hasRemaining()) {
-                SSLEngineResult result = engine.unwrap(records, serverApp);
-                tasks();
-                if (result.getStatus() != SSLEngineResult.Status.OK) {
-                    break;
-                }
-            }
-        }
-
-        /** Moves what the server has to send (handshake messages, then {@code data}) into the client. */
-        void toClient(ByteBuffer data) throws IOException {
-            ByteBuffer records = ByteBuffer.allocateDirect(512 * 1024);
-            do {
-                engine.wrap(data, records);
-                tasks();
-            } while (data.hasRemaining()
-                    || engine.getHandshakeStatus() == SSLEngineResult.HandshakeStatus.NEED_WRAP);
-            records.flip();
-            client.feed(records);
-        }
-
-        private void tasks() {
-            Runnable task;
-            while ((task = engine.getDelegatedTask()) != null) {
-                task.run();
-            }
-        }
-
-        /** Runs the handshake to its end on both sides. */
-        void handshake() throws IOException {
-            for (int round = 0; round < 10; round++) {
-                TlsSession.Handshake state = client.handshake();
-                toServer();
-                toClient(ByteBuffer.allocate(0));
-                if (state == TlsSession.Handshake.DONE
-                        && engine.getHandshakeStatus() == SSLEngineResult.HandshakeStatus.NOT_HANDSHAKING) {
-                    return;
-                }
-            }
-            throw new AssertionError("The handshake did not finish");
-        }
-
-        /** Reads everything the client has into a heap array, through a direct buffer of {@code chunk} bytes. */
-        byte[] readAll(int chunk) throws IOException {
-            ByteBuffer out = ByteBuffer.allocateDirect(chunk);
-            java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
-            int n;
-            do {
-                out.clear();
-                n = client.read(out);
-                out.flip();
-                byte[] part = new byte[out.remaining()];
-                out.get(part);
-                all.writeBytes(part);
-            } while (n > 0 || client.hasBuffered());
-            return all.toByteArray();
-        }
-    }
-
-    private static ByteBuffer direct(byte[] bytes) {
-        return ByteBuffer.allocateDirect(bytes.length).put(bytes).flip();
-    }
+    private static final String[] EC_P256 = {"-keyalg", "EC", "-groupname", "secp256r1"};
 
     @Test
     void aClientHandshakesAndExchangesDataWithAnIpAddress() throws IOException {

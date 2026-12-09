@@ -304,20 +304,32 @@ try (TlsContext context = TlsContext.create(null);          // the system's trus
 The callbacks are a `Function` and a `Consumer`, so the loops around the session turn its `SSLException` into an
 `UncheckedIOException`. One `read` gives what has arrived so far, which may be less than the buffer holds.
 
-- TLS 1.3 or 1.2, with AES-GCM or ChaCha20-Poly1305 only, 256-bit keys first and AES-128-GCM last; no
-  renegotiation, no compression. Both versions are always allowed: TLS 1.2 cannot be turned off.
-- The key exchange uses OpenSSL's default groups, unless the system's OpenSSL configuration changes them. On
-  OpenSSL 3.5 or later, TLS 1.3 offers the hybrid post-quantum X25519MLKEM768, and classical (EC)DHE as well, for
-  servers without it. With an older OpenSSL, the key exchange is classical (EC)DHE, and TLS 1.2 takes ECDHE only
-  ([Post-quantum security](post-quantum.md)).
+- TLS 1.3 and 1.2, or TLS 1.3 only with `TlsContext.create(caFile, TlsContext.Version.TLS_1_3)`, which refuses a
+  server that speaks only TLS 1.2. AES-GCM or ChaCha20-Poly1305 only, 256-bit keys first and AES-128-GCM last; no
+  renegotiation, no compression.
+- The key exchange is ECDHE: X25519, P-256, X448, P-521 and P-384. On OpenSSL 3.5 or later, TLS 1.3
+  also offers the hybrid post-quantum X25519MLKEM768, in OpenSSL's own order ([Post-quantum
+  security](post-quantum.md)). Finite-field DHE is not offered: every TLS 1.3 server must support P-256, and in
+  this library's tests some TLS 1.3 handshakes over it with the JDK's server failed (up to 8 in 1,000), while none
+  over an elliptic curve did.
+- **The same on every platform.** The library sets the versions, the ciphers and the groups, and an OpenSSL
+  security level of at least 2 (112 bits: RSA keys of 2048 bits or more, no SHA-1 signatures). The system's OpenSSL
+  configuration (`openssl.cnf`, a distribution's crypto policy) does not change the ciphers or the groups, and can
+  only raise the security level, not lower it.
+- **Tested against the JDK's TLS** on JDK 25 and the newest JDK, with OpenSSL 3.0 and 3.5: every cipher suite, group
+  and kind of server certificate (P-256, P-384, RSA, Ed25519) that the client offers reaches a JDK server that takes
+  only that one, and the JDK's CBC and finite-field DHE suites, which the client does not offer, are refused.
 - The server's certificate must chain to a trusted root and match the host name (or the IP address); SNI is sent
   for host names. The trusted roots are the system's (OpenSSL's default locations), or, given a CA file, only the
   certificates in that PEM file. `javax.net.ssl.trustStore` does not apply.
 - While a record is decrypted, its plaintext is in OpenSSL's own buffers: native memory, not the Java heap. OpenSSL
   clears it once it is handed over and when the session is freed (`SSL_OP_CLEANSE_PLAINTEXT`).
 
-A `TlsContext` is thread-safe. A `TlsSession` is one connection, not thread-safe, and confined to the thread that
-opened it: another thread gets a `WrongThreadException`.
+A `TlsContext` is thread-safe: any number of threads, platform or virtual, open sessions from it at once, and
+sessions already open keep working after it is closed. A `TlsSession` is one connection, not thread-safe, and
+confined to the thread that opened it: every method, `close` included, throws `WrongThreadException` in another. A
+context or a session that becomes unreachable without being closed is freed when the garbage collector finds it,
+and that is logged; close them, so that a connection's state does not wait for the collector.
 
 ### Mutual TLS in the JDK's TLS: `ClientKeyManager`
 
