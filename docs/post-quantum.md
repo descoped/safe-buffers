@@ -109,7 +109,7 @@ Only primary sources: the papers, the standards bodies and agencies themselves, 
 made them.
 
 - P. W. Shor, *Polynomial-Time Algorithms for Prime Factorization and Discrete Logarithms on a Quantum Computer*,
-  presented at FOCS 1994; SIAM Journal on Computing, 1997: <https://arxiv.org/abs/quant-ph/9508027>
+  expanded from the paper at FOCS 1994: <https://arxiv.org/abs/quant-ph/9508027>
 - L. K. Grover, *A fast quantum mechanical algorithm for database search*, STOC 1996:
   <https://arxiv.org/abs/quant-ph/9605043>
 - NIST IR 8547, *Transition to Post-Quantum Cryptography Standards*, October 2026:
