@@ -58,8 +58,9 @@ Test on both platforms before a pull request: macOS (Homebrew `openssl@3`) with 
 - **JUnit 6.** A test never touches a fixed path such as `/tmp/...`; it uses `@TempDir`.
 - **What can fault runs in a child JVM**, never in the test JVM: reading a guard page, or a page outside a callback.
   For example, `GuardPageTest` runs `GuardProbe`.
-- **Known answers.** Every cryptographic result is compared with the JDK's, or, where the JDK has none (Argon2id),
-  with known answers from the reference implementation.
+- **Known answers.** Every cryptographic result is compared with the JDK's, and with the test vectors where a
+  specification publishes them. Where the JDK has none (Argon2id), the answers come from the reference
+  implementation.
 - **The canary gate.** Every public path that reads or writes secret bytes (memory, each cryptographic operation, TLS)
   has a `HeapCanary` test. A child JVM handles a random canary only through that path and dumps its heap, and the
   dump must hold no copy of the canary in any encoding (`assertClean`). A path is not done until its canary test
@@ -84,7 +85,8 @@ Test on both platforms before a pull request: macOS (Homebrew `openssl@3`) with 
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push and pull request:
+`.github/workflows/ci.yml` runs on pushes to `main`, on pull requests against it, and by hand. A change to Markdown,
+`.claude/` or `LICENSE` alone starts no run.
 
 - **Build** on Linux x86_64 and aarch64, on the baseline JDK with the runner's OpenSSL 3.0. It builds, tests, makes
   the Javadoc and runs the JPMS smoke test. On x86_64 it adds coverage and the SonarCloud analysis.
