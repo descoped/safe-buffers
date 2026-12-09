@@ -257,7 +257,7 @@ try (SigningKey dpop = SigningKey.generate(SigningKey.Type.EC_P256)) {
 - **Signing**: `PS256` (RSASSA-PSS, SHA-256, a 32-byte salt), `RS256` (RSASSA-PKCS1-v1_5, SHA-256), `ES256` (JOSE's
   64-byte `r || s`, not DER) and `EdDSA` (Ed25519). `key.algorithms()` lists those a key signs with, best first: pick
   the first one the other side also takes. An RSA key lists `PS256` before `RS256`; RS256 is the older padding, for
-  peers that take nothing else, such as Maskinporten. It is also TLS 1.2's `rsa_pkcs1_sha256`.
+  peers that take nothing else. It is also TLS 1.2's `rsa_pkcs1_sha256`.
 - **The public key** is the JDK's `PublicKey`, to verify with, to compare with a certificate's, or to write a public
   JWK from.
 
@@ -295,8 +295,8 @@ A `TlsContext` is thread-safe; a `TlsSession` is one connection, used by one thr
 ### Mutual TLS in the JDK's TLS: `ClientKeyManager`
 
 When a connection has to go through the JDK's own TLS (`HttpClient`, `SSLSocket`, `SSLEngine`) and the server asks
-for a client certificate, as Maskinporten and HelseID do, the client's RSA key can still stay in OpenSSL. A
-`ClientKeyManager` gives the JDK a private key it cannot read (no encoding), and the JDK signs the handshake through
+for a client certificate, the client's RSA key can still stay in OpenSSL. A `ClientKeyManager` gives the JDK a
+private key it cannot read (no encoding), and the JDK signs the handshake through
 `SigningKeyProvider`, which signs with the `SigningKey`. The JDK looks signatures up in the providers installed in the
 process, so the application installs the provider once; the library never does it on its own.
 
