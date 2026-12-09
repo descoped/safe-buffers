@@ -24,7 +24,8 @@ try (SecretMemory memory = SecretMemory.create(Map.of());
 
 - [Using safe-buffers](docs/usage.md): guarded memory, its configuration, the cryptography, TLS, errors, and testing
   your own code with the canary harness.
-- [Security model](docs/security.md): what it protects against, where that ends, and what the tests prove.
+- [Security model](docs/security.md): what it protects against, where that ends, what holds against a quantum
+  computer, and what the tests prove.
 - [Versions, and using it in an application](docs/compatibility.md): what a version promises (semantic versioning),
   one version per application, configuration, and the locked-memory limit.
 - [Developing safe-buffers](docs/development.md): building and testing, how the tests are written, CI, and pull
@@ -37,7 +38,7 @@ try (SecretMemory memory = SecretMemory.create(Map.of());
 - Java 25 or later.
 - Linux or macOS, on x86_64 or aarch64.
 - OpenSSL 3 (`libcrypto`, `libssl`) for the cryptography and TLS: the system's on Linux, Homebrew's `openssl@3` on
-  macOS. Argon2id needs OpenSSL 3.2 or later.
+  macOS. Argon2id needs OpenSSL 3.2 or later, and TLS's hybrid post-quantum key exchange needs 3.5 or later.
 - Native access for the module: `--enable-native-access=io.descoped.safe` (on the class path,
   `--enable-native-access=ALL-UNNAMED`).
 

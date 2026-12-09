@@ -19,7 +19,7 @@ Only `io.descoped.safe` makes restricted calls, so no other module needs the fla
   the `libssl3` package, which minimal and distroless images may lack); `brew install openssl@3` on macOS, where only
   Homebrew's locations (`/opt/homebrew/opt/openssl@3/lib`, `/usr/local/opt/openssl@3/lib`) are searched. It is
   loaded on first use; guarded memory alone does not need it. Argon2id needs OpenSSL 3.2 or later (Ubuntu 24.04 has
-  3.0; Debian 13 and current Homebrew have 3.5).
+  3.0; Debian 13 and current Homebrew have 3.5), and TLS's hybrid post-quantum key exchange needs 3.5 or later.
 
 An application module `requires io.descoped.safe`. The library has no runtime dependency.
 
@@ -283,7 +283,10 @@ try (TlsContext context = TlsContext.create(null);          // the system's trus
 }
 ```
 
-- TLS 1.3 or 1.2, with AES-GCM or ChaCha20-Poly1305 and ECDHE only; no renegotiation, no compression.
+- TLS 1.3 or 1.2, with AES-GCM or ChaCha20-Poly1305 only; no renegotiation, no compression.
+- The key exchange uses OpenSSL's default groups. On OpenSSL 3.5 or later, TLS 1.3 offers the hybrid post-quantum
+  X25519MLKEM768 first, and classical ECDHE after it. With an older OpenSSL, and in TLS 1.2, the key exchange is
+  ECDHE only ([Against a quantum computer](security.md#against-a-quantum-computer)).
 - The server's certificate must chain to a trusted root and match the host name (or the IP address); SNI is sent
   for host names. The trusted roots are the system's (OpenSSL's default locations), or, given a CA file, only the
   certificates in that PEM file. `javax.net.ssl.trustStore` does not apply.
@@ -334,6 +337,8 @@ try (Secret pem = memory.read(channel, 16_384);
   `context.getClientSessionContext()`, or stop using the `SSLContext` and make a new one for a new key.
 - **What stays off the heap.** Only the private key. The handshake and traffic secrets of a JDK TLS session are the
   JDK's, on the Java heap. For a connection whose secrets stay in native memory too, use `TlsSession`.
+- **The key exchange** is the JDK's. JDK 27, and JDK 25 in its current updates (checked on 25.0.5), offer the hybrid
+  post-quantum X25519MLKEM768 first by default.
 - RSA keys only, for now. TLS 1.3 signs with PSS only, so a key restricted to `RS256` (a JWK whose `alg` is `RS256`)
   works in TLS 1.2 alone.
 

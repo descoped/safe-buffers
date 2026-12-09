@@ -20,6 +20,10 @@ the legacy PEM forms are not read, and a key a user has in one is converted once
 algorithms, modes or formats beyond that one, and no path for data a user wrote with them: a user that has such data
 deals with it in its own code.
 
+Symmetric keys are 256 bits only, which keeps them strong against a quantum computer. On OpenSSL 3.5 or later, TLS
+takes a hybrid post-quantum key exchange. The signatures are classical; the
+[security model](security.md#against-a-quantum-computer) says what that means.
+
 ## What a version promises
 
 Versions follow [semantic versioning](https://semver.org/), counted from 0.1.0. What is covered: the public API (every
@@ -76,5 +80,6 @@ itself.
 
 ## OpenSSL
 
-The cryptography and TLS use the system's OpenSSL 3, which the application's platform provides; Argon2id needs
-OpenSSL 3.2 or later. safe-buffers bundles no native library and does not choose the OpenSSL version.
+The cryptography and TLS use the system's OpenSSL 3, which the application's platform provides. Argon2id needs
+OpenSSL 3.2 or later, and TLS's hybrid post-quantum key exchange needs 3.5 or later. safe-buffers bundles no native
+library and does not choose the OpenSSL version.

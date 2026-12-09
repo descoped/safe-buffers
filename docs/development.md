@@ -10,7 +10,9 @@ How to build and test safe-buffers, how its tests are written, and what a change
   Every recipe that builds refuses another JDK.
 - **OpenSSL 3**: `brew install openssl@3` on macOS; `libssl3` on Debian and Ubuntu. The Argon2id tests need OpenSSL
   3.2 or later. On an older one they check that Argon2id is refused clearly, unless `SAFE_BUFFERS_REQUIRE_ARGON2` is
-  set, as in CI's OpenSSL 3.5 job, where they fail instead.
+  set, as in CI's OpenSSL 3.5 job, where they fail instead. The test of TLS's hybrid post-quantum key exchange
+  (`TlsSessionTest`) needs OpenSSL 3.5 or later the same way. On an older OpenSSL it checks that a server taking only
+  X25519MLKEM768 refuses the handshake, unless `SAFE_BUFFERS_REQUIRE_HYBRID_TLS` is set, as in that job.
 - **[just](https://github.com/casey/just)** for the recipes, and **Docker** for the Linux tests on macOS.
 - **No Maven install.** `./mvnw` downloads the pinned Maven (`.mvn/wrapper/maven-wrapper.properties`) and checks it
   against `distributionSha256Sum`.

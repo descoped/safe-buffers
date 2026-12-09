@@ -74,12 +74,45 @@ A secret in an error | Messages say what failed, never a value.
   map. `SecretMemory.isHiddenFromKernel()` tells which, and a fallback is logged once.
 - **`safe.memory.guard=off`** turns all of this off. It is meant for tests.
 
+## Against a quantum computer
+
+A large enough quantum computer would break today's public-key cryptography (RSA, elliptic curves, Diffie-Hellman)
+with Shor's algorithm. It would weaken symmetric cryptography with Grover's algorithm, which roughly halves a key's
+strength. This is where safe-buffers stands.
+
+- **Encryption, MACs, hashes and keys from passwords hold.** AES-256-GCM and XAES-256-GCM take 256-bit keys only,
+  which keep about 128 bits of strength against Grover's algorithm. There is no AES-128, which would keep about 64.
+  HMAC-SHA256 with a 32-byte key, and SHA-256, stay strong too. PBKDF2 and Argon2id derive keys of the length asked
+  for, 32 bytes for AES-256. How hard a password is to guess still depends on the password. Data encrypted with the
+  library today is not exposed by a future quantum computer, as long as its key was never sent under classical
+  public-key cryptography.
+- **TLS key exchange is hybrid post-quantum where OpenSSL offers it.** Traffic recorded today can be decrypted later
+  if its key exchange falls ("harvest now, decrypt later"). `TlsSession` uses OpenSSL's default groups. OpenSSL 3.5
+  and later offer X25519MLKEM768 first: ML-KEM-768 (FIPS 203) combined with X25519, which holds as long as either
+  holds. A server that supports it gets it; with any other server the key exchange is classical ECDHE. The key
+  exchange is also classical ECDHE with OpenSSL 3.0 to 3.4 (Ubuntu 24.04 has 3.0) and in TLS 1.2. A test pins this:
+  with OpenSSL 3.5, a server that takes only X25519MLKEM768 completes the handshake.
+- **The JDK's TLS chooses its own.** With `ClientKeyManager` the key exchange is the JDK's, whatever the OpenSSL
+  version. JDK 27, and JDK 25 in its current updates (checked on 25.0.5), offer X25519MLKEM768 first by default.
+- **Signatures are classical.** PS256, RS256, ES256 and EdDSA would all fall to a quantum computer. A signature
+  matters while it is checked, so a forgery needs the quantum computer at that time; recording a handshake or a
+  token today gains an attacker nothing later, unlike recording encrypted traffic. The exception is a signature that
+  must hold for years, such as a signed document or a long-lived token: that needs a post-quantum signature. ML-DSA
+  (FIPS 204) is in OpenSSL 3.5, and is the one to add to `SigningKey` once its JOSE names are settled.
+- **Ready for new algorithms.** A key lists the algorithms it signs with, best first (`key.algorithms()`). A caller
+  that takes the first one the other side accepts moves to a new algorithm without a code change, because a new
+  algorithm is added at the top. The library defines no stored format, so callers version their own. Post-quantum
+  keys are larger, a few kilobytes, and are kept the same way, in guarded memory or in OpenSSL's memory.
+- **What this is measured against.** This follows NIST's post-quantum standards. The NSA's CNSA 2.0 asks for more:
+  SHA-384 or longer, ML-KEM-1024 and ML-DSA-87. The library offers none of those.
+
 ## What the platform must provide
 
 - **Native access** for `io.descoped.safe` (`--enable-native-access=io.descoped.safe`, or `ALL-UNNAMED` on the class
   path). Without it, guarded memory refuses to start rather than run unguarded.
 - **Linux or macOS, on x86_64 or aarch64.** Elsewhere guarded memory refuses.
-- **OpenSSL 3** for the cryptography and TLS, and **OpenSSL 3.2 or later** for Argon2id.
+- **OpenSSL 3** for the cryptography and TLS, **OpenSSL 3.2 or later** for Argon2id, and **OpenSSL 3.5 or later**
+  for TLS's hybrid post-quantum key exchange.
 - **A locked-memory limit** large enough for the secrets in use.
 - **A seccomp profile**, if any, that allows the calls guarded memory makes ([Using safe-buffers](usage.md#configuration)).
 
