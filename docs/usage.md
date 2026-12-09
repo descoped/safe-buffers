@@ -315,7 +315,9 @@ The callbacks are a `Function` and a `Consumer`, so the loops around the session
 - **The same on every platform.** The library sets the versions, the ciphers and the groups, and an OpenSSL
   security level of at least 2 (112 bits: RSA keys of 2048 bits or more, no SHA-1 signatures). The system's OpenSSL
   configuration (`openssl.cnf`, a distribution's crypto policy) does not change the ciphers or the groups, and can
-  only raise the security level, not lower it.
+  only raise the security level, not lower it. That is on purpose: a connection gets the same protection, the
+  hybrid key exchange included, wherever it runs, and an administrator cannot narrow its ciphers or groups. On
+  OpenSSL 3.0 to 3.4, a curve that the loaded providers lack is left out.
 - **Tested against the JDK's TLS** on JDK 25 and the newest JDK, with OpenSSL 3.0 and 3.5: every cipher suite, group
   and kind of server certificate (P-256, P-384, RSA, Ed25519) that the client offers reaches a JDK server that takes
   only that one, and the JDK's CBC and finite-field DHE suites, which the client does not offer, are refused.

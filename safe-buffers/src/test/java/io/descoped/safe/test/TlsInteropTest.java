@@ -84,7 +84,7 @@ class TlsInteropTest {
                 p.setProtocols(new String[]{protocol});
                 p.setCipherSuites(new String[]{suite});
             });
-            try (TlsSession _ = pair.client) {
+            try (var _ = pair.client) {
                 assertEquals(suite, pair.engine.getSession().getCipherSuite());
                 assertEquals(protocol, pair.engine.getSession().getProtocol());
             }
@@ -123,7 +123,9 @@ class TlsInteropTest {
                 p.setProtocols(new String[]{protocol});
                 p.setNamedGroups(new String[]{group});
             });
-            pair.client.close();
+            try (var _ = pair.client) {
+                assertEquals(protocol, pair.engine.getSession().getProtocol());
+            }
         }
     }
 
@@ -150,7 +152,11 @@ class TlsInteropTest {
     void everyKindOfServerCertificateIsVerified(String protocol, String server) throws Exception {
         try (TlsContext context = TlsContext.create(trusted)) {
             Pair pair = connect(context, server, p -> p.setProtocols(new String[]{protocol}));
-            pair.client.close();
+            try (var _ = pair.client) {
+                assertEquals(protocol, pair.engine.getSession().getProtocol());
+                assertEquals(server.startsWith("rsa") ? "RSA" : server.startsWith("ec") ? "EC" : "EdDSA",
+                        pair.engine.getSession().getLocalCertificates()[0].getPublicKey().getAlgorithm());
+            }
         }
     }
 
@@ -172,7 +178,7 @@ class TlsInteropTest {
             assertThrows(SSLException.class,
                     () -> connect(context, "ec256", p -> p.setProtocols(new String[]{"TLSv1.2"})));
             Pair pair = connect(context, "ec256", p -> { });
-            try (TlsSession _ = pair.client) {
+            try (var _ = pair.client) {
                 assertEquals("TLSv1.3", pair.engine.getSession().getProtocol());
             }
         }
@@ -182,7 +188,7 @@ class TlsInteropTest {
     void theDefaultContextReachesATls12Server() throws Exception {
         try (TlsContext context = TlsContext.create(trusted, TlsContext.Version.TLS_1_2)) {
             Pair pair = connect(context, "ec256", p -> p.setProtocols(new String[]{"TLSv1.2"}));
-            try (TlsSession _ = pair.client) {
+            try (var _ = pair.client) {
                 assertEquals("TLSv1.2", pair.engine.getSession().getProtocol());
             }
         }

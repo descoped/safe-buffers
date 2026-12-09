@@ -58,12 +58,15 @@ class TlsSystemConfigTest {
                 "--module", "io.descoped.safe.test/io.descoped.safe.test.TlsSystemConfigProbe",
                 work.toString(), kind));
         command.addAll(List.of(serverGroup));
-        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
+        Path log = work.resolve("probe.log");
+        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
         builder.environment().put("OPENSSL_CONF", conf.toString());
         Process process = builder.start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertTrue(process.waitFor(120, TimeUnit.SECONDS), "the probe finishes");
-        return output;
+        if (!process.waitFor(120, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new AssertionError("The probe did not finish: " + Files.readString(log, StandardCharsets.UTF_8));
+        }
+        return Files.readString(log, StandardCharsets.UTF_8);
     }
 
     @Test

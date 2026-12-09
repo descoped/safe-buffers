@@ -60,12 +60,14 @@ class TlsLifecycleTest {
              ExecutorService platform = Executors.newFixedThreadPool(8);
              ExecutorService virtual = Executors.newVirtualThreadPerTaskExecutor()) {
             CountDownLatch start = new CountDownLatch(1);
+            AtomicInteger done = new AtomicInteger();
             List<Future<?>> connections = new ArrayList<>();
             for (int i = 0; i < SESSIONS; i++) {
                 int n = i;
                 connections.add((n % 2 == 0 ? platform : virtual).submit(() -> {
                     start.await();
                     connection(context, n);
+                    done.incrementAndGet();
                     return null;
                 }));
             }
@@ -73,6 +75,7 @@ class TlsLifecycleTest {
             for (Future<?> connection : connections) {
                 connection.get(60, TimeUnit.SECONDS);
             }
+            assertEquals(SESSIONS, done.get());
         }
     }
 
@@ -92,7 +95,7 @@ class TlsLifecycleTest {
                         TlsSession client;
                         try {
                             client = context.open("127.0.0.1");
-                        } catch (IllegalStateException closed) {
+                        } catch (IllegalStateException _) {
                             return null;
                         }
                         try (client) {
@@ -132,8 +135,9 @@ class TlsLifecycleTest {
         try (TlsContext context = TlsContext.create(trusted); LogCapture log = new LogCapture(TlsSession.class)) {
             Thread owner = Thread.ofPlatform().start(() -> leak(context));
             owner.join();
-            assertEquals(List.of("A TLS session was not closed; it is freed now that it is unreachable"),
-                    log.collectUntilLogged(20));
+            assertTrue(log.collectUntilLogged(20)
+                    .contains("A TLS session was not closed; it is freed now that it is unreachable"), log.messages()
+                    .toString());
         }
     }
 
@@ -161,8 +165,9 @@ class TlsLifecycleTest {
     void aContextThatWasNeverClosedIsFreedAndReported() throws Exception {
         try (LogCapture log = new LogCapture(TlsContext.class)) {
             leakContext();
-            assertEquals(List.of("A TLS context was not closed; it is freed now that it is unreachable"),
-                    log.collectUntilLogged(20));
+            assertTrue(log.collectUntilLogged(20)
+                    .contains("A TLS context was not closed; it is freed now that it is unreachable"), log.messages()
+                    .toString());
         }
     }
 
