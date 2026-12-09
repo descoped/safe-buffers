@@ -23,7 +23,8 @@ outside this repository, as are plans and work notes: the repository holds only 
 
 - **Java 25 baseline** (`java.version` 25 in the root POM, the same number in `.java-version`): every class file is
   Java 25 whatever JDK builds it. CI sets up the JDK from `.java-version`, and runs the tests once more on the newest
-  JDK (job `newest-jdk`, bumped when a JDK is released). Change the baseline in both files together.
+  JDK (job `newest-jdk`, bumped when a JDK is released, always a GA release, never an early-access one; bump
+  `newest_jdk` in the `justfile` with it). Change the baseline in both files together.
 - **One reactor, one version.** Every module inherits the root POM and is released with it; modules depend on each
   other with `${project.version}`. Dependency versions are properties in the root POM.
 - **No runtime dependency.** JSpecify is `requires static` (compile time only). Nothing else.
@@ -89,6 +90,7 @@ just soak [calls]                # native memory stays flat over many decryption
 just coverage [module]           # JaCoCo per module in <module>/target/site/jacoco, a summary of one
 just smoke                       # JPMS smoke test: module path and class path, with and without native access; jdeps
 just linux [modules] [tests]     # the tests on Linux in Docker, where memfd_secret is in use
+just linux-newest [modules] [tests]  # the same on the newest JDK, as the job newest-jdk
 just checks|wait|review|sonar <pr>  # a pull request's checks, waiting for them, the Claude review, SonarCloud
 just ci-log <run>                # the failing lines of a CI run
 just release-prepare <v> <next>  # release, only on the owner's word: tag v<v>, push (step 1)

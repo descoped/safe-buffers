@@ -15,6 +15,8 @@ export PATH := if JAVA_HOME == "" { env("PATH") } else { JAVA_HOME + "/bin:" + e
 
 # The SonarCloud project, one for the whole reactor.
 sonar_project := "descoped_safe-buffers"
+# The newest JDK, as CI's job newest-jdk: bumped with it when a JDK is released.
+newest_jdk := "27"
 # Where recipes keep their logs.
 logs := "target/just"
 
@@ -67,9 +69,14 @@ smoke: _jdk
     src/it/consumer/run.sh
 
 # Tests on Linux in Docker, where memfd_secret is in use, with the pinned Maven. Usage: just linux [modules] [tests]
-linux modules="safe-buffers,safe-buffers-test-support" tests="":
+linux modules="safe-buffers,safe-buffers-test-support" tests="": (_docker `cat .java-version` modules tests)
+
+# The same on the newest JDK, as CI's job newest-jdk. Usage: just linux-newest [modules] [tests]
+linux-newest modules="safe-buffers,safe-buffers-test-support" tests="": (_docker newest_jdk modules tests)
+
+_docker jdk modules tests:
     # The wrapper needs unzip: without it, it downloads the .tar.gz and checks it against the .zip's checksum.
-    docker run --rm -v "$PWD":/src:ro -v safe-buffers-m2:/root/.m2 maven:3-eclipse-temurin-25 bash -c \
+    docker run --rm -v "$PWD":/src:ro -v safe-buffers-m2:/root/.m2 maven:3-eclipse-temurin-{{jdk}} bash -c \
         'set -o pipefail; (apt-get update -qq && apt-get install -y -qq unzip) >/dev/null 2>&1; \
         cp -r /src /w && cd /w && rm -rf */target target; \
         ./mvnw -B verify -pl {{modules}} -am -Djacoco.skip=true \
