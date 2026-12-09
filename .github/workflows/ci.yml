@@ -89,8 +89,9 @@ jobs:
         run: src/it/consumer/run.sh
 
   # The tests again with OpenSSL 3.5, in the image `just linux` uses: GitHub's Ubuntu 24.04 runners have OpenSSL 3.0,
-  # where Argon2id (OpenSSL 3.2 or later) is refused. SAFE_BUFFERS_REQUIRE_ARGON2 makes its tests fail here, rather
-  # than check the refusal, so they cannot pass without running.
+  # where Argon2id (OpenSSL 3.2 or later) is refused, and TLS offers no hybrid post-quantum key exchange (OpenSSL 3.5 or
+  # later). SAFE_BUFFERS_REQUIRE_ARGON2 and SAFE_BUFFERS_REQUIRE_HYBRID_TLS make those tests fail here, rather than
+  # check the refusal, so they cannot pass without running.
   openssl:
     name: Build (OpenSSL 3.5)
     runs-on: ubuntu-latest
@@ -99,6 +100,7 @@ jobs:
       image: maven:3-eclipse-temurin-25
     env:
       SAFE_BUFFERS_REQUIRE_ARGON2: 'true'
+      SAFE_BUFFERS_REQUIRE_HYBRID_TLS: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
