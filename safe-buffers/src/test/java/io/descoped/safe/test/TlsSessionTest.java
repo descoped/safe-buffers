@@ -389,6 +389,7 @@ class TlsSessionTest {
             Thread other = Thread.ofPlatform().unstarted(() -> {
                 assertThrows(WrongThreadException.class, client::handshake);
                 assertThrows(WrongThreadException.class, client::hasOutput);
+                assertThrows(WrongThreadException.class, client::hasBuffered);
                 assertThrows(WrongThreadException.class, () -> client.drain(out));
                 assertThrows(WrongThreadException.class, () -> client.feed(direct(new byte[]{1})));
                 assertThrows(WrongThreadException.class, () -> client.write(direct(new byte[]{1})));
