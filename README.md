@@ -32,8 +32,6 @@ try (SecretMemory memory = SecretMemory.create(Map.of());
 - [Developing safe-buffers](docs/development.md): building and testing, how the tests are written, CI, and pull
   requests.
 
-> **Status:** 0.1.0 is not released yet.
-
 ## Post-quantum
 
 No quantum computer has broken today's public-key cryptography, but data recorded today could be decrypted if one
@@ -63,8 +61,7 @@ has the details and the sources.
 
 ## Using it
 
-0.1.0 will be the first release on Maven Central, Maven's default repository, so nothing but the dependency is
-needed:
+safe-buffers is on Maven Central, Maven's default repository, so nothing but the dependency is needed:
 
 ```xml
 <dependency>

@@ -10,7 +10,7 @@ under "Breaking" in its release, with what to do ([versions](https://github.com/
 
 ## 0.1.0
 
-Not released yet. The first release.
+The first release.
 
 ### Highlights
 
