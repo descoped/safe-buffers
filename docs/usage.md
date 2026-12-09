@@ -105,8 +105,9 @@ for `memfd_secret` and `getrandom`. If `memfd_secret` is blocked, guarded memory
 Everything here goes through OpenSSL's `libcrypto` and reads keys, passwords and plaintext where they are. The JDK's
 `MessageDigest`, `Mac`, `Cipher`, `PBEKeySpec` and `SecureRandom` copy keys and messages through heap arrays, which
 is why they are not used for secrets. Each operation takes `MemorySegment`s, so it can work inside a secret's
-callback. For the ciphers and the key derivations, a secret input (a key, a password) and a secret output (a derived
-key, a decrypted plaintext) must be native memory, and a heap segment is refused; `Sha256` is the exception (below).
+callback. A secret input (a key, a password) must be native memory, and a heap segment is refused. So must a secret
+output (a derived key, a decrypted plaintext) of the ciphers and the key derivations; `Sha256`'s output is the
+exception (below).
 Any native memory will do, not only a secret's: data that is not secret can be decrypted into an `Arena`'s segment,
 which needs no locked memory, and copied to the heap once the tag has verified. For the ciphers and the key
 derivations, an output that overlaps what the call reads (the key, the input, the associated data, the password or
@@ -116,10 +117,11 @@ offered.
 
 ### Hashes and HMAC: `Sha256`
 
-`Sha256` computes SHA-256 and HMAC-SHA256, writing the result into the caller's segment. Unlike the other operations,
-it takes native or heap segments for the key, the message and the output, and does not check them for overlap: keep
-a secret key and a secret result in native memory, as below. A heap segment holds off the garbage collector while
-the call runs, so heap inputs should be small.
+`Sha256` computes SHA-256 and HMAC-SHA256, writing the result into the caller's segment. An HMAC key must be native
+memory, as every key; the message and the output may be native or on the heap, since a digest or a tag of data that
+is not secret is not secret either, and they are not checked for overlap. Keep a result that is a secret, such as a
+key derived with HMAC, in native memory, as below. A heap segment holds off the garbage collector while the call
+runs, so heap inputs should be small.
 
 ```java
 try (Secret tag = memory.allocate(Sha256.LENGTH, out -> key.withSegment(k -> {

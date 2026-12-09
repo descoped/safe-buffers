@@ -38,13 +38,17 @@ outside this repository, as are plans and work notes: the repository holds only 
   library can reach the native code around the guarantees. Only `io.descoped.safe` makes restricted calls, so users
   name one module: `--enable-native-access=io.descoped.safe`.
 - **The library guarantees its own safety.** Every public API keeps secret bytes off the Java heap whatever the
-  caller does: no public method takes or returns secret bytes in a heap array, a `String` or a heap `ByteBuffer`,
-  except the hand-over copies a caller asks for (`withBytes`, `withChars`), wiped when the callback returns, and
-  `XAes256Gcm.decryptNotSecret`, a decryption the caller names for data that is not secret, which verifies the tag
-  before it writes to the heap. Every failure path wipes what it wrote. Secret bytes are never logged, never in an
-  exception message, `toString` or test output. A decryption that fails leaves no plaintext the caller can see. The
-  one connection whose own secrets are on the heap is a JDK TLS connection the caller makes with `ClientKeyManager`:
-  its key stays in OpenSSL, its session secrets are the JDK's (below).
+  caller does: no public method takes or returns a key, a password, a key derived from a password or a decrypted
+  plaintext in a heap array, a `String` or a heap `ByteBuffer`, and a heap segment where one belongs is refused. The
+  exceptions are those a caller names: the hand-over copies (`withBytes`, `withChars`), wiped when the callback
+  returns; `fromBytes` and `fromChars`, which copy the caller's array into guarded memory and wipe it; and
+  `XAes256Gcm.decryptNotSecret`, a decryption for data that is not secret, which verifies the tag before it writes to
+  the heap. A caller may pass its own input from the heap where it chooses (the plaintext to encrypt, a message to
+  hash or sign), and what is not secret may be written there (a ciphertext, a digest or a tag, a signature). Every
+  failure path wipes what it wrote. Secret bytes are never logged, never in an exception message, `toString` or test
+  output. A decryption that fails leaves no plaintext the caller can see. The one connection whose own secrets are on
+  the heap is a JDK TLS connection the caller makes with `ClientKeyManager`: its key stays in OpenSSL, its session
+  secrets are the JDK's (below).
 - **OpenSSL 3 only, through FFM** (`java.lang.foreign`), never the JDK's `SSLEngine` or JCE for secret material: they
   copy through heap arrays. Known-answer tests compare every cryptographic result with the JDK's. The one bridge to
   the JDK's TLS is `ClientKeyManager` with `SigningKeyProvider`, for mutual TLS: the JDK gets a key with no encoding

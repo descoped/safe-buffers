@@ -102,16 +102,26 @@ class Sha256Test {
         }
     }
 
-    /** What is not secret may be on the heap; the output may be too. */
+    /** What is not secret may be on the heap: the message, a digest, a tag. The key may not. */
     @Test
-    void heapSegmentsAreAccepted() {
-        byte[] out = new byte[Sha256.LENGTH];
-        Sha256.hmac(MemorySegment.ofArray(ascii("key")), MemorySegment.ofArray(ascii("message")),
-                MemorySegment.ofArray(out));
-        assertEquals(hmac(ascii("key"), ascii("message")), HEX.formatHex(out));
+    void heapSegmentsAreAcceptedButNotForTheKey() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment key = arena.allocateFrom(ValueLayout.JAVA_BYTE, ascii("key"));
+            byte[] out = new byte[Sha256.LENGTH];
+            Sha256.hmac(key, MemorySegment.ofArray(ascii("message")), MemorySegment.ofArray(out));
+            assertEquals(hmac(ascii("key"), ascii("message")), HEX.formatHex(out));
+        }
         byte[] digest = new byte[Sha256.LENGTH + 8];
         Sha256.digest(MemorySegment.ofArray(ascii("abc")), MemorySegment.ofArray(digest));
         assertArrayEquals(HEX.parseHex(digest(ascii("abc"))), Arrays.copyOf(digest, Sha256.LENGTH));
+
+        MemorySegment heapKey = MemorySegment.ofArray(ascii("key"));
+        MemorySegment message = MemorySegment.ofArray(ascii("message"));
+        MemorySegment tag = MemorySegment.ofArray(new byte[Sha256.LENGTH]);
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> Sha256.hmac(heapKey, message, tag));
+        assertEquals("The key must be in native memory, such as a Secret's segment, not on the Java heap",
+                refused.getMessage());
     }
 
     /** Native segments take the call that lets the garbage collector run; heap ones the critical call. */
@@ -120,9 +130,10 @@ class Sha256Test {
         byte[] key = ascii("key");
         byte[] message = ascii("message");
         byte[] heap = new byte[Sha256.LENGTH];
-        Sha256.hmac(MemorySegment.ofArray(key), MemorySegment.ofArray(message), MemorySegment.ofArray(heap));
-        assertEquals(hmac(key, message), HEX.formatHex(heap));
         try (Arena arena = Arena.ofConfined()) {
+            MemorySegment nativeKey = arena.allocateFrom(ValueLayout.JAVA_BYTE, key);
+            Sha256.hmac(nativeKey, MemorySegment.ofArray(message), MemorySegment.ofArray(heap));
+            assertEquals(hmac(key, message), HEX.formatHex(heap));
             MemorySegment out = arena.allocate(Sha256.LENGTH);
             Sha256.digest(MemorySegment.ofArray(message), out);
             assertEquals(digest(message), HEX.formatHex(out.toArray(ValueLayout.JAVA_BYTE)));
@@ -135,7 +146,12 @@ class Sha256Test {
         MemorySegment small = MemorySegment.ofArray(new byte[Sha256.LENGTH - 1]);
         assertThrows(IllegalArgumentException.class, () -> Sha256.digest(message, small));
         MemorySegment readOnly = MemorySegment.ofArray(new byte[Sha256.LENGTH]).asReadOnly();
-        assertThrows(IllegalArgumentException.class, () -> Sha256.hmac(message, message, readOnly));
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment key = arena.allocateFrom(ValueLayout.JAVA_BYTE, ascii("k"));
+            assertEquals("The output is read-only",
+                    assertThrows(IllegalArgumentException.class, () -> Sha256.hmac(key, message, readOnly))
+                            .getMessage());
+        }
         MemorySegment out = MemorySegment.ofArray(new byte[Sha256.LENGTH]);
         assertThrows(NullPointerException.class, () -> Sha256.hmac(null, message, out));
         assertThrows(NullPointerException.class, () -> Sha256.digest(message, null));

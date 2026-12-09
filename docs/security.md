@@ -24,7 +24,7 @@ A read or write past the end of a slab | Guard pages before and after each slab 
 Code touching a value outside its use | Slab pages are `PROT_NONE` except while a value on them is read, written or wiped.
 A value left behind after use | Wiped when its `Secret` is closed, when the memory is closed, or, if it was never closed, when the garbage collector finds it unreachable (logged).
 The JDK's TLS copying plaintext through heap arrays | TLS through the system's OpenSSL 3 instead of `SSLEngine`; heap buffers are refused.
-The JDK's `MessageDigest` and `Mac` copying keys and messages to the heap | SHA-256 and HMAC-SHA256 through OpenSSL's `libcrypto`.
+The JDK's `MessageDigest` and `Mac` copying keys and messages to the heap | SHA-256 and HMAC-SHA256 through OpenSSL's `libcrypto`; an HMAC key on the heap is refused.
 The JDK's `Cipher`, `PBEKeySpec` and `SecureRandom` holding keys, passwords and plaintext in heap arrays | AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id and random keys through OpenSSL, from and into native memory; a heap segment for a key, a password, a derived key or a decrypted plaintext is refused, except by `XAes256Gcm.decryptNotSecret`, for data the caller says is not secret.
 A GCM nonce used twice, which gives away the authentication key | Encryption takes only a nonce the library made, and only once; there is no way to supply one.
 The JDK's `KeyFactory`, `KeyStore` and `Signature`, and JOSE libraries, keeping private keys in heap objects for as long as they sign | `SigningKey` reads PKCS#8 or a private JWK from a `Secret` straight into OpenSSL, or generates the key there; the key signs in place, in OpenSSL's native memory, and only the public key, the message and the signature are on the heap.
