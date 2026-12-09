@@ -86,10 +86,12 @@ strength. This is where safe-buffers stands.
   Argon2id derive keys of the length asked for, 32 bytes for AES-256. How hard a password is to guess still depends
   on the password. Data encrypted with the library today is not exposed by a future quantum computer, as long as its
   key was never sent under classical public-key cryptography.
-- **TLS traffic may use AES-128.** A `TlsSession` offers AES-128-GCM, and AES-256-GCM and ChaCha20-Poly1305 with
-  256-bit keys; the server chooses. TLS 1.3 requires every server to support AES-128-GCM, so leaving it out would cut
-  off servers that offer nothing else. NIST defines its lowest post-quantum security category by AES-128, so the
-  session cipher is not where recorded traffic is weakest: the key exchange is.
+- **TLS prefers 256-bit keys.** A `TlsSession` offers AES-256-GCM and ChaCha20-Poly1305 first, both with 256-bit
+  keys, and AES-128-GCM last. A server that follows the client's order takes AES-256-GCM; one that goes by its own
+  order may still choose AES-128-GCM. TLS 1.3 requires every server to support AES-128-GCM, so leaving it out would
+  cut off servers that offer nothing else. NIST defines its lowest post-quantum security category by AES-128, so the
+  session cipher is not where recorded traffic is weakest: the key exchange is. Tests pin both: the client's
+  preference, and a server that takes only AES-128-GCM.
 - **TLS key exchange is hybrid post-quantum where OpenSSL offers it.** Traffic recorded today can be decrypted later
   if its key exchange falls ("harvest now, decrypt later"). `TlsSession` uses OpenSSL's default groups, unless the
   system's OpenSSL configuration (`openssl.cnf`, a distribution's crypto policy) changes them. OpenSSL 3.5 and later

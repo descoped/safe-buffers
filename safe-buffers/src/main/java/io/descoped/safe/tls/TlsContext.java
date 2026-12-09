@@ -18,7 +18,8 @@ import static io.descoped.safe.internal.OpenSsl.call;
  * received is never on the Java heap: the JDK's {@code SSLEngine} copies plaintext through heap arrays.
  *
  * <ul>
- *     <li>TLS 1.3 or 1.2, with AES-GCM or ChaCha20-Poly1305 only; no renegotiation, no compression. The key exchange
+ *     <li>TLS 1.3 or 1.2, with AES-GCM or ChaCha20-Poly1305 only, 256-bit keys first and AES-128-GCM last; no
+ *     renegotiation, no compression. The key exchange
  *     uses OpenSSL's default groups, unless the system's OpenSSL configuration changes them: on OpenSSL 3.5 or later
  *     TLS 1.3 offers the hybrid post-quantum X25519MLKEM768 first, then classical (EC)DHE; with an older OpenSSL,
  *     classical (EC)DHE. TLS 1.2 takes ECDHE only.
@@ -34,9 +35,11 @@ import static io.descoped.safe.internal.OpenSsl.call;
 @SuppressWarnings("exports")
 public final class TlsContext implements AutoCloseable {
 
-    private static final String TLS13_SUITES = "TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384"
-            + ":TLS_CHACHA20_POLY1305_SHA256";
-    private static final String TLS12_CIPHERS = "ECDHE+AESGCM:ECDHE+CHACHA20";
+    // 256-bit keys first, for a margin against a quantum computer; AES-128-GCM last, since every TLS 1.3 server must
+    // support it and some take nothing else.
+    private static final String TLS13_SUITES = "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256"
+            + ":TLS_AES_128_GCM_SHA256";
+    private static final String TLS12_CIPHERS = "ECDHE+AESGCM+AES256:ECDHE+CHACHA20:ECDHE+AESGCM+AES128";
 
     private final OpenSsl ssl;
     private final MemorySegment ctx;

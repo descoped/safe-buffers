@@ -6,6 +6,8 @@ import io.descoped.safe.tls.TlsSession;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -259,6 +261,39 @@ class TlsSessionTest {
                 assertNull(System.getenv(REQUIRE_HYBRID), REQUIRE_HYBRID + " is set, but " + e.getMessage());
                 assertTrue(e.getMessage().toLowerCase(Locale.ROOT).contains("no common named group"), e.getMessage());
             }
+        }
+    }
+
+    /**
+     * The client prefers 256-bit keys: a server that follows the client's order takes AES-256-GCM, in TLS 1.3 and in
+     * TLS 1.2. AES-128-GCM is still offered, last, since TLS 1.3 requires every server to support it.
+     */
+    @ParameterizedTest
+    @CsvSource({"TLSv1.3, TLS_AES_256_GCM_SHA384", "TLSv1.2, TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"})
+    void theClientPrefers256BitKeys(String protocol, String suite) throws IOException {
+        try (TlsContext context = TlsContext.create(trusted); TlsSession client = context.open("127.0.0.1")) {
+            Pair pair = new Pair(client, server);
+            SSLParameters parameters = pair.engine.getSSLParameters();
+            parameters.setProtocols(new String[]{protocol});
+            parameters.setUseCipherSuitesOrder(false);
+            pair.engine.setSSLParameters(parameters);
+            pair.handshake();
+            assertEquals(suite, pair.engine.getSession().getCipherSuite());
+        }
+    }
+
+    /** AES-128-GCM stays offered: a server that takes nothing else is reached, in TLS 1.3 and in TLS 1.2. */
+    @ParameterizedTest
+    @CsvSource({"TLSv1.3, TLS_AES_128_GCM_SHA256", "TLSv1.2, TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"})
+    void aServerWithOnlyAes128IsReached(String protocol, String suite) throws IOException {
+        try (TlsContext context = TlsContext.create(trusted); TlsSession client = context.open("127.0.0.1")) {
+            Pair pair = new Pair(client, server);
+            SSLParameters parameters = pair.engine.getSSLParameters();
+            parameters.setProtocols(new String[]{protocol});
+            parameters.setCipherSuites(new String[]{suite});
+            pair.engine.setSSLParameters(parameters);
+            pair.handshake();
+            assertEquals(suite, pair.engine.getSession().getCipherSuite());
         }
     }
 

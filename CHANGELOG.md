@@ -34,6 +34,7 @@ Not released yet. The first release.
 - `io.descoped.safe.crypto.RandomBytes`: random keys straight into guarded memory, and public random bytes for salts.
 - `io.descoped.safe.tls`: a TLS client through OpenSSL on memory buffers, so plaintext never passes through the heap.
   On OpenSSL 3.5 or later, its key exchange is the hybrid post-quantum X25519MLKEM768 wherever the server takes it.
+  It offers 256-bit keys first (AES-256-GCM, ChaCha20-Poly1305) and AES-128-GCM last.
 - Against a quantum computer: the keys of `io.descoped.safe.crypto` are 256 bits only, and the security model says
   what holds, what is hybrid and what is still classical.
 - `io.descoped.safe.tls.ClientKeyManager` and `SigningKeyProvider`: mutual TLS in the JDK's own TLS (`SSLSocket`,
