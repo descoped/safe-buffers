@@ -386,13 +386,14 @@ class TlsSessionTest {
     void aSessionIsUsedOnlyByTheThreadThatOpenedIt() throws Exception {
         try (TlsContext context = TlsContext.create(trusted); TlsSession client = context.open("127.0.0.1")) {
             ByteBuffer out = ByteBuffer.allocateDirect(10);
+            ByteBuffer one = direct(new byte[]{1});
             Thread other = Thread.ofPlatform().unstarted(() -> {
                 assertThrows(WrongThreadException.class, client::handshake);
                 assertThrows(WrongThreadException.class, client::hasOutput);
                 assertThrows(WrongThreadException.class, client::hasBuffered);
                 assertThrows(WrongThreadException.class, () -> client.drain(out));
-                assertThrows(WrongThreadException.class, () -> client.feed(direct(new byte[]{1})));
-                assertThrows(WrongThreadException.class, () -> client.write(direct(new byte[]{1})));
+                assertThrows(WrongThreadException.class, () -> client.feed(one));
+                assertThrows(WrongThreadException.class, () -> client.write(one));
                 assertThrows(WrongThreadException.class, () -> client.read(out));
                 assertThrows(WrongThreadException.class, client::shutdown);
                 assertThrows(WrongThreadException.class, client::close);
