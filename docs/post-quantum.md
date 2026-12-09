@@ -1,21 +1,19 @@
 # Post-quantum security
 
-What a quantum computer would break, why every system needs a plan for it now, and what in safe-buffers is ready
-for it, what is not, and against which standard. The facts on the market are as of December 2026; the
-[sources](#sources) are at the end.
+What a quantum computer would break, why the standards bodies ask every system for a plan now, and what in
+safe-buffers is ready for it, what is not, and against which standard. The facts on the market are as of
+December 2026; the [sources](#sources) are at the end.
 
 ## Why it matters now
 
-A large enough quantum computer breaks today's public-key cryptography (RSA, elliptic curves, Diffie-Hellman) with
-Shor's algorithm. Symmetric cryptography holds: Grover's algorithm only halves a key's strength, so a 256-bit key
-keeps about 128 bits. Nobody can say when such a machine will exist, but three things make the question urgent
-today rather than then:
+Shor's algorithm (1994) shows that a large enough quantum computer would break today's public-key cryptography (RSA,
+elliptic curves, Diffie-Hellman). Against symmetric cryptography, the best known quantum attack, Grover's algorithm,
+at most halves a key's strength, so a 256-bit key keeps about 128 bits. No quantum computer has broken RSA or
+elliptic-curve keys of the sizes in use, and nobody can say whether or when one will. Two things make it a question
+for today all the same:
 
-- **Harvest now, decrypt later.** Traffic recorded today can be decrypted once the machine exists. Whatever must stay
-  confidential for years is at risk now, if its key exchange is classical.
-- **The estimates keep falling.** In 2025, Google's Craig Gidney estimated that RSA-2048 could be factored in less
-  than a week by a machine with less than a million noisy qubits. That is about twenty times fewer qubits than the
-  2019 estimate.
+- **Harvest now, decrypt later.** Traffic recorded today can be decrypted if such a machine ever exists. Whatever
+  must stay confidential for years is exposed now, if its key exchange is classical.
 - **The deadlines are set.**
   - **NIST** (IR 8547, final October 2026) deprecates quantum-vulnerable public-key cryptography (RSA, ECDSA, EdDSA,
     Diffie-Hellman) after 2030 and disallows it after 2035. US federal high value assets and high impact systems must
@@ -32,8 +30,7 @@ today rather than then:
 
 The market has moved with them. About 70% of browser traffic to Cloudflare used post-quantum encryption in
 September 2026. F5 Labs found post-quantum key exchange on 54% of the top million websites, but on only 22% of those
-that Cloudflare doesn't host. So the large networks have moved, and much of the rest has not, which includes many of
-the servers and applications a library like this one runs in.
+that Cloudflare doesn't host: the large networks have moved, most other servers have not yet.
 
 ## What safe-buffers offers
 
@@ -108,8 +105,7 @@ FIPS claim: it uses the system's OpenSSL, whatever that is configured with.
 
 ## Sources
 
-Only primary sources: the standards bodies and agencies themselves, the research paper, and the measurements of
-those who made them.
+Only primary sources: the standards bodies and agencies themselves, and the measurements of those who made them.
 
 - NIST IR 8547, *Transition to Post-Quantum Cryptography Standards*, October 2026:
   <https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf>
@@ -119,8 +115,6 @@ those who made them.
 - NCSC, *Timelines for migration to post-quantum cryptography*: <https://www.ncsc.gov.uk/guidance/pqc-migration-timelines>
 - NSA, *CNSA 2.0 FAQ*, version 2.2, October 2026:
   <https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0__FAQ_v2.2.PDF>
-- C. Gidney (Google Quantum AI), *How to factor 2048 bit RSA integers with less than a million noisy qubits*, 2025:
-  <https://arxiv.org/abs/2505.15917>
 - Cloudflare, *Is your domain using post-quantum encryption? Now you can see for yourself*, September 2026:
   <https://blog.cloudflare.com/post-quantum-visibility/>
 - F5 Labs, *2026 State of PQC on the Web*, September 2026: <https://www.f5.com/labs/articles/2026-state-of-pqc-on-the-web>
