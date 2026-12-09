@@ -30,7 +30,7 @@ for today all the same:
 
 The market has moved with them. About 70% of browser traffic to Cloudflare used post-quantum encryption in
 September 2026. F5 Labs found post-quantum key exchange on 54% of the top million websites, but on only 22% of those
-that Cloudflare doesn't host: the large networks have moved, most other servers have not yet.
+that Cloudflare doesn't host: the large networks have moved, most other sites in the top million have not yet.
 
 ## What safe-buffers offers
 
@@ -105,8 +105,13 @@ FIPS claim: it uses the system's OpenSSL, whatever that is configured with.
 
 ## Sources
 
-Only primary sources: the standards bodies and agencies themselves, and the measurements of those who made them.
+Only primary sources: the papers, the standards bodies and agencies themselves, and the measurements of those who
+made them.
 
+- P. W. Shor, *Polynomial-Time Algorithms for Prime Factorization and Discrete Logarithms on a Quantum Computer*,
+  presented at FOCS 1994; SIAM Journal on Computing, 1997: <https://arxiv.org/abs/quant-ph/9508027>
+- L. K. Grover, *A fast quantum mechanical algorithm for database search*, STOC 1996:
+  <https://arxiv.org/abs/quant-ph/9605043>
 - NIST IR 8547, *Transition to Post-Quantum Cryptography Standards*, October 2026:
   <https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf>
 - EU Member States with the European Commission, *A Coordinated Implementation Roadmap for the Transition to
