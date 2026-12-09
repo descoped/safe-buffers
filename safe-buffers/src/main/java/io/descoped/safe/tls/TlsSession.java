@@ -7,7 +7,10 @@ import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.ref.Cleaner;
+import java.lang.ref.Reference;
 import java.nio.ByteBuffer;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static io.descoped.safe.internal.OpenSsl.call;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
@@ -18,7 +21,9 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  * straight between the caller's buffer and OpenSSL, never through the Java heap: pass buffers of guarded memory.
  *
  * <p>Every buffer must be direct, and a buffer the session writes into ({@link #read}, {@link #drain}) writable.
- * Not thread-safe, and confined: a session is used only by the thread that opened it.
+ * Not thread-safe, and confined: a session is used only by the thread that opened it, and every method, {@link #close}
+ * included, throws {@link WrongThreadException} in any other. A session that becomes unreachable without being closed
+ * is freed when the garbage collector finds it, with what OpenSSL holds of the connection, and that is logged.
  */
 @SuppressWarnings("restricted")
 public final class TlsSession implements AutoCloseable {
@@ -31,14 +36,19 @@ public final class TlsSession implements AutoCloseable {
         WANT_READ
     }
 
+    private static final System.Logger LOG = System.getLogger(TlsSession.class.getName());
+    private static final Cleaner CLEANER = Cleaner.create();
+
     private final OpenSsl ssl;
     private final Thread owner = Thread.currentThread();
-    private final Arena arena = Arena.ofConfined();
+    /** Freed by the garbage collector with the session, so the cleaner never needs to close it. */
+    private final Arena arena = Arena.ofAuto();
     private final MemorySegment session;
     private final MemorySegment rbio;
     private final MemorySegment wbio;
     private final MemorySegment size;
-    private boolean closed;
+    private final Free free;
+    private final Cleaner.Cleanable cleanable;
 
     TlsSession(OpenSsl ssl, MemorySegment ctx, String host) {
         this.ssl = ssl;
@@ -46,16 +56,17 @@ public final class TlsSession implements AutoCloseable {
         ssl.clearErrors();
         session = call(() -> (MemorySegment) ssl.sslNew.invokeExact(ctx));
         if (session.equals(MemorySegment.NULL)) {
-            arena.close();
             throw new SafeBuffersException("Cannot create a TLS session: " + ssl.errors());
         }
+        free = new Free(ssl, session, new AtomicBoolean());
+        cleanable = CLEANER.register(this, free);
         try {
             MemorySegment memoryBio = call(() -> (MemorySegment) ssl.bioSMem.invokeExact());
             rbio = call(() -> (MemorySegment) ssl.bioNew.invokeExact(memoryBio));
             wbio = call(() -> (MemorySegment) ssl.bioNew.invokeExact(memoryBio));
             if (rbio.equals(MemorySegment.NULL) || wbio.equals(MemorySegment.NULL)) {
-                free(rbio);
-                free(wbio);
+                freeBio(rbio);
+                freeBio(wbio);
                 throw new SafeBuffersException("Cannot create TLS buffers: " + ssl.errors());
             }
             // The session owns the buffers from here, and frees them with itself.
@@ -85,8 +96,23 @@ public final class TlsSession implements AutoCloseable {
         }
     }
 
+    /** Frees the session; for one that was never closed, logs it. Holds no reference to the session object. */
+    private record Free(OpenSsl ssl, MemorySegment session, AtomicBoolean explicit) implements Runnable {
+        @Override
+        public void run() {
+            if (!explicit.get()) {
+                LOG.log(System.Logger.Level.WARNING, "A TLS session was not closed; it is freed now that it is"
+                        + " unreachable");
+            }
+            call(() -> {
+                ssl.sslFree.invokeExact(session);
+                return null;
+            });
+        }
+    }
+
     /** Frees a buffer the session does not own yet. */
-    private void free(MemorySegment bio) {
+    private void freeBio(MemorySegment bio) {
         if (!bio.equals(MemorySegment.NULL)) {
             call(() -> (int) ssl.bioFree.invokeExact(bio));
         }
@@ -112,21 +138,25 @@ public final class TlsSession implements AutoCloseable {
      */
     public Handshake handshake() throws SSLHandshakeException {
         checkOpen();
-        ssl.clearErrors();
-        int result = call(() -> (int) ssl.sslDoHandshake.invokeExact(session));
-        if (result == 1) {
-            verified();
-            return Handshake.DONE;
+        try {
+            ssl.clearErrors();
+            int result = call(() -> (int) ssl.sslDoHandshake.invokeExact(session));
+            if (result == 1) {
+                verified();
+                return Handshake.DONE;
+            }
+            int error = error(result);
+            if (error == OpenSsl.SSL_ERROR_WANT_READ || error == OpenSsl.SSL_ERROR_WANT_WRITE) {
+                return Handshake.WANT_READ;
+            }
+            long verify = call(() -> (long) ssl.sslGetVerifyResult.invokeExact(session));
+            if (verify != OpenSsl.X509_V_OK) {
+                throw new SSLHandshakeException("The server's certificate is not accepted: " + verifyError(verify));
+            }
+            throw new SSLHandshakeException("The TLS handshake failed: " + ssl.errors());
+        } finally {
+            Reference.reachabilityFence(this);
         }
-        int error = error(result);
-        if (error == OpenSsl.SSL_ERROR_WANT_READ || error == OpenSsl.SSL_ERROR_WANT_WRITE) {
-            return Handshake.WANT_READ;
-        }
-        long verify = call(() -> (long) ssl.sslGetVerifyResult.invokeExact(session));
-        if (verify != OpenSsl.X509_V_OK) {
-            throw new SSLHandshakeException("The server's certificate is not accepted: " + verifyError(verify));
-        }
-        throw new SSLHandshakeException("The TLS handshake failed: " + ssl.errors());
     }
 
     /** Checks, once more, what OpenSSL checked during the handshake: a certificate, verified. */
@@ -158,14 +188,18 @@ public final class TlsSession implements AutoCloseable {
      */
     public void feed(ByteBuffer src) throws SSLException {
         checkOpen();
-        while (src.hasRemaining()) {
-            MemorySegment from = segment(src);
-            int length = src.remaining();
-            int n = call(() -> (int) ssl.bioWrite.invokeExact(rbio, from, length));
-            if (n <= 0) {
-                throw new SSLException("Cannot buffer TLS data: " + ssl.errors());
+        try {
+            while (src.hasRemaining()) {
+                MemorySegment from = segment(src);
+                int length = src.remaining();
+                int n = call(() -> (int) ssl.bioWrite.invokeExact(rbio, from, length));
+                if (n <= 0) {
+                    throw new SSLException("Cannot buffer TLS data: " + ssl.errors());
+                }
+                src.position(src.position() + n);
             }
-            src.position(src.position() + n);
+        } finally {
+            Reference.reachabilityFence(this);
         }
     }
 
@@ -176,7 +210,11 @@ public final class TlsSession implements AutoCloseable {
      */
     public boolean hasOutput() {
         checkOpen();
-        return call(() -> (long) ssl.bioCtrlPending.invokeExact(wbio)) > 0;
+        try {
+            return call(() -> (long) ssl.bioCtrlPending.invokeExact(wbio)) > 0;
+        } finally {
+            Reference.reachabilityFence(this);
+        }
     }
 
     /**
@@ -189,17 +227,21 @@ public final class TlsSession implements AutoCloseable {
     public int drain(ByteBuffer dst) {
         checkOpen();
         MemorySegment to = writable(dst);
-        long pending = call(() -> (long) ssl.bioCtrlPending.invokeExact(wbio));
-        if (pending <= 0 || !dst.hasRemaining()) {
-            return 0;
+        try {
+            long pending = call(() -> (long) ssl.bioCtrlPending.invokeExact(wbio));
+            if (pending <= 0 || !dst.hasRemaining()) {
+                return 0;
+            }
+            int length = (int) Math.min(dst.remaining(), pending);
+            int n = call(() -> (int) ssl.bioRead.invokeExact(wbio, to, length));
+            if (n <= 0) {
+                return 0;
+            }
+            dst.position(dst.position() + n);
+            return n;
+        } finally {
+            Reference.reachabilityFence(this);
         }
-        int length = (int) Math.min(dst.remaining(), pending);
-        int n = call(() -> (int) ssl.bioRead.invokeExact(wbio, to, length));
-        if (n <= 0) {
-            return 0;
-        }
-        dst.position(dst.position() + n);
-        return n;
     }
 
     /**
@@ -210,15 +252,19 @@ public final class TlsSession implements AutoCloseable {
      */
     public void write(ByteBuffer src) throws SSLException {
         checkOpen();
-        while (src.hasRemaining()) {
-            MemorySegment from = segment(src);
-            long length = src.remaining();
-            ssl.clearErrors();
-            int result = call(() -> (int) ssl.sslWriteEx.invokeExact(session, from, length, size));
-            if (result != 1) {
-                throw new SSLException("TLS write failed: " + ssl.errors());
+        try {
+            while (src.hasRemaining()) {
+                MemorySegment from = segment(src);
+                long length = src.remaining();
+                ssl.clearErrors();
+                int result = call(() -> (int) ssl.sslWriteEx.invokeExact(session, from, length, size));
+                if (result != 1) {
+                    throw new SSLException("TLS write failed: " + ssl.errors());
+                }
+                src.position(src.position() + (int) size.get(JAVA_LONG, 0));
             }
-            src.position(src.position() + (int) size.get(JAVA_LONG, 0));
+        } finally {
+            Reference.reachabilityFence(this);
         }
     }
 
@@ -237,22 +283,26 @@ public final class TlsSession implements AutoCloseable {
         if (!dst.hasRemaining()) {
             return 0;
         }
-        long length = dst.remaining();
-        ssl.clearErrors();
-        int result = call(() -> (int) ssl.sslReadEx.invokeExact(session, to, length, size));
-        if (result == 1) {
-            int n = (int) size.get(JAVA_LONG, 0);
-            dst.position(dst.position() + n);
-            return n;
+        try {
+            long length = dst.remaining();
+            ssl.clearErrors();
+            int result = call(() -> (int) ssl.sslReadEx.invokeExact(session, to, length, size));
+            if (result == 1) {
+                int n = (int) size.get(JAVA_LONG, 0);
+                dst.position(dst.position() + n);
+                return n;
+            }
+            int error = error(result);
+            if (error == OpenSsl.SSL_ERROR_WANT_READ || error == OpenSsl.SSL_ERROR_WANT_WRITE) {
+                return 0;
+            }
+            if (error == OpenSsl.SSL_ERROR_ZERO_RETURN) {
+                return -1;
+            }
+            throw new SSLException("TLS read failed: " + ssl.errors());
+        } finally {
+            Reference.reachabilityFence(this);
         }
-        int error = error(result);
-        if (error == OpenSsl.SSL_ERROR_WANT_READ || error == OpenSsl.SSL_ERROR_WANT_WRITE) {
-            return 0;
-        }
-        if (error == OpenSsl.SSL_ERROR_ZERO_RETURN) {
-            return -1;
-        }
-        throw new SSLException("TLS read failed: " + ssl.errors());
     }
 
     /**
@@ -263,48 +313,46 @@ public final class TlsSession implements AutoCloseable {
      */
     public boolean hasBuffered() {
         checkOpen();
-        return call(() -> (int) ssl.sslPending.invokeExact(session)) > 0
-                || call(() -> (long) ssl.bioCtrlPending.invokeExact(rbio)) > 0;
+        try {
+            return call(() -> (int) ssl.sslPending.invokeExact(session)) > 0
+                    || call(() -> (long) ssl.bioCtrlPending.invokeExact(rbio)) > 0;
+        } finally {
+            Reference.reachabilityFence(this);
+        }
     }
 
     /** Queues a close_notify for the server, which {@link #drain} gives; failures are of no consequence. */
     public void shutdown() {
         checkOwner();
-        if (!closed) {
+        if (free.explicit.get()) {
+            return;
+        }
+        try {
             ssl.clearErrors();
             call(() -> (int) ssl.sslShutdown.invokeExact(session));
             ssl.clearErrors();
+        } finally {
+            Reference.reachabilityFence(this);
         }
     }
 
-    /** Frees the session and its buffers. Idempotent. */
+    /** Frees the session, its buffers and what OpenSSL holds of the connection. Idempotent. */
     @Override
     public void close() {
         checkOwner();
-        if (closed) {
-            return;
-        }
-        closed = true;
-        try {
-            if (!session.equals(MemorySegment.NULL)) {
-                call(() -> {
-                    ssl.sslFree.invokeExact(session);
-                    return null;
-                });
-            }
-        } finally {
-            arena.close();
+        if (free.explicit.compareAndSet(false, true)) {
+            cleanable.clean();
         }
     }
 
     private void checkOpen() {
         checkOwner();
-        if (closed) {
+        if (free.explicit.get()) {
             throw new IllegalStateException("TLS session is closed");
         }
     }
 
-    /** OpenSSL's session is not thread-safe, and the arena is confined: every call comes from the opening thread. */
+    /** OpenSSL's session is not thread-safe: every call comes from the thread that opened it. */
     private void checkOwner() {
         if (Thread.currentThread() != owner) {
             throw new WrongThreadException("A TLS session is used only by the thread that opened it");

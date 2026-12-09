@@ -44,8 +44,8 @@ confidential:
 - **Encryption is quantum-resistant.** `Aes256Gcm` and `XAes256Gcm` take 256-bit keys only, never AES-128, and
   there is no RSA or Diffie-Hellman key transport.
 - **TLS is hybrid post-quantum.** On OpenSSL 3.5 or later, TLS 1.3 offers X25519 with ML-KEM-768 (FIPS 203), which
-  a server that supports it can take, unless the system's OpenSSL configuration removes it. It offers 256-bit ciphers
-  first.
+  a server that supports it can take, and a context can require TLS 1.3. It offers 256-bit ciphers first, and the
+  same on every platform.
 - **Keys stay off the heap**, whatever the algorithm.
 
 The signatures (RSA, ECDSA, Ed25519) are classical; safe-buffers offers no post-quantum signature. It follows NIST's
