@@ -181,6 +181,9 @@ public final class SigningKeyProvider extends Provider {
                 return signer.signingKey().sign(algorithm, MemorySegment.ofArray(message));
             } catch (IllegalStateException e) {
                 throw new SignatureException("The key is closed", e);
+            } catch (RuntimeException e) {
+                // OpenSSL failed (SafeBuffersException); its message holds no key bytes
+                throw new SignatureException("The key in OpenSSL did not sign: " + e.getMessage(), e);
             }
         }
 
@@ -189,14 +192,26 @@ public final class SigningKeyProvider extends Provider {
             throw new SignatureException("This provider signs only");
         }
 
+        /**
+         * Refuses: there are no such parameters.
+         *
+         * @deprecated as {@link SignatureSpi}'s own, which every provider still implements
+         */
         @Override
-        @Deprecated
+        @Deprecated(since = "1.2")
+        @SuppressWarnings("java:S1133") // SignatureSpi's abstract method, to implement while the JDK has it
         protected void engineSetParameter(String param, Object value) {
             throw new InvalidParameterException("No such parameter");
         }
 
+        /**
+         * Refuses: there are no such parameters.
+         *
+         * @deprecated as {@link SignatureSpi}'s own, which every provider still implements
+         */
         @Override
-        @Deprecated
+        @Deprecated(since = "1.2")
+        @SuppressWarnings("java:S1133") // SignatureSpi's abstract method, to implement while the JDK has it
         protected Object engineGetParameter(String param) {
             throw new InvalidParameterException("No such parameter");
         }

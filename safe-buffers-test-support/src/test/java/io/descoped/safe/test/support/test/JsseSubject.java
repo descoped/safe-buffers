@@ -81,7 +81,7 @@ final class JsseSubject {
                     socket.startHandshake();
                     socket.getOutputStream().write(1);
                     return socket.getSession().getPeerCertificates()[0].equals(certificate);
-                } catch (IOException e) {
+                } catch (IOException _) {
                     return false;
                 }
             });
@@ -91,10 +91,10 @@ final class JsseSubject {
                 socket.startHandshake();
                 boolean read = socket.getInputStream().read() == 1;
                 return read && peer.get(30, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
                 return false;
-            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException _) {
                 return false;
             }
         }

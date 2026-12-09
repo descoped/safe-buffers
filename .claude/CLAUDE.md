@@ -35,7 +35,9 @@ outside this repository, as are plans and work notes: the repository holds only 
   except the hand-over copies a caller asks for (`withBytes`, `withChars`), wiped when the callback returns, and
   `XAes256Gcm.decryptNotSecret`, a decryption the caller names for data that is not secret, which verifies the tag
   before it writes to the heap. Every failure path wipes what it wrote. Secret bytes are never logged, never in an
-  exception message, `toString` or test output. A decryption that fails leaves no plaintext the caller can see.
+  exception message, `toString` or test output. A decryption that fails leaves no plaintext the caller can see. The
+  one connection whose own secrets are on the heap is a JDK TLS connection the caller makes with `ClientKeyManager`:
+  its key stays in OpenSSL, its session secrets are the JDK's (below).
 - **OpenSSL 3 only, through FFM** (`java.lang.foreign`), never the JDK's `SSLEngine` or JCE for secret material: they
   copy through heap arrays. Known-answer tests compare every cryptographic result with the JDK's. The one bridge to
   the JDK's TLS is `ClientKeyManager` with `SigningKeyProvider`, for mutual TLS: the JDK gets a key with no encoding

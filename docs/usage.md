@@ -327,10 +327,12 @@ try (Secret pem = memory.read(channel, 16_384);
 - **The provider takes only these keys.** It refuses every other key, so installing it changes nothing for any other
   signature in the process.
 - **Closing.** The key manager takes the key over. Closing it, or destroying the private key the JDK was given,
-  closes the key. A connection whose handshake is done keeps working, and a new one gets no certificate.
+  closes the key. A connection whose handshake is done keeps working, a handshake that starts afterwards gets no
+  certificate, and one that had already chosen it fails.
 - **What stays off the heap.** Only the private key. The handshake and traffic secrets of a JDK TLS session are the
   JDK's, on the Java heap. For a connection whose secrets stay in native memory too, use `TlsSession`.
-- RSA keys only, for now.
+- RSA keys only, for now. TLS 1.3 signs with PSS only, so a key restricted to `RS256` (a JWK whose `alg` is `RS256`)
+  works in TLS 1.2 alone.
 
 ## UTF-8 and Base64
 

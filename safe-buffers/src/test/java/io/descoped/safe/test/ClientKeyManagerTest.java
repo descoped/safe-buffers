@@ -342,19 +342,21 @@ class ClientKeyManagerTest {
 
     @Test
     void aKeyManagerIsRefusedWhatDoesNotFit() {
+        List<X509Certificate> chain = List.of(clientCertificate);
+        List<X509Certificate> empty = List.of();
+        List<X509Certificate> serverChain = List.of(serverCertificate);
         try (SigningKey ec = SigningKey.generate(SigningKey.Type.EC_P256)) {
-            assertThrows(IllegalArgumentException.class, () -> ClientKeyManager.of(ec, List.of(clientCertificate)));
+            assertThrows(IllegalArgumentException.class, () -> ClientKeyManager.of(ec, chain));
         }
         try (SigningKey key = signingKey(clientKey)) {
             assertEquals("The chain is empty",
-                    assertThrows(IllegalArgumentException.class, () -> ClientKeyManager.of(key, List.of()))
-                            .getMessage());
+                    assertThrows(IllegalArgumentException.class, () -> ClientKeyManager.of(key, empty)).getMessage());
             assertEquals("The chain's first certificate is not the key's",
-                    assertThrows(IllegalArgumentException.class,
-                            () -> ClientKeyManager.of(key, List.of(serverCertificate))).getMessage());
+                    assertThrows(IllegalArgumentException.class, () -> ClientKeyManager.of(key, serverChain))
+                            .getMessage());
         }
         SigningKey closed = signingKey(clientKey);
         closed.close();
-        assertThrows(IllegalStateException.class, () -> ClientKeyManager.of(closed, List.of(clientCertificate)));
+        assertThrows(IllegalStateException.class, () -> ClientKeyManager.of(closed, chain));
     }
 }

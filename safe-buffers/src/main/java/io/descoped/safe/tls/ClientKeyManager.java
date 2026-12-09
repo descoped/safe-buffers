@@ -11,8 +11,10 @@ import java.security.Principal;
 import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * The client side of mutual TLS in the JDK's TLS (JSSE), with a {@link SigningKey} whose private key stays in
@@ -95,20 +97,28 @@ public final class ClientKeyManager extends X509ExtendedKeyManager implements Au
         if (issuers == null || issuers.length == 0) {
             return true;
         }
+        Set<X500Principal> wanted = new HashSet<>();
+        for (Principal issuer : issuers) {
+            X500Principal name = x500(issuer);
+            if (name != null) {
+                wanted.add(name);
+            }
+        }
         for (X509Certificate certificate : chain) {
-            X500Principal issuer = certificate.getIssuerX500Principal();
-            for (Principal wanted : issuers) {
-                if (wanted != null && (issuer.equals(wanted) || issuer.getName().equals(x500Name(wanted)))) {
-                    return true;
-                }
+            if (wanted.contains(certificate.getIssuerX500Principal())) {
+                return true;
             }
         }
         return false;
     }
 
-    private static String x500Name(Principal principal) {
+    /** The issuer as an X.500 name, which compares by its canonical form, or {@code null} if it is not one. */
+    private static X500Principal x500(Principal principal) {
+        if (principal == null || principal instanceof X500Principal) {
+            return (X500Principal) principal;
+        }
         try {
-            return new X500Principal(principal.getName()).getName();
+            return new X500Principal(principal.getName());
         } catch (IllegalArgumentException _) {
             return null;
         }
@@ -175,7 +185,10 @@ public final class ClientKeyManager extends X509ExtendedKeyManager implements Au
         return key.isDestroyed();
     }
 
-    /** Closes the key; a connection whose handshake is done keeps working, and a new one gets no certificate. */
+    /**
+     * Closes the key. A connection whose handshake is done keeps working, a handshake that starts after this gets no
+     * certificate, and one that had already chosen it fails.
+     */
     @Override
     public void close() {
         key.destroy();
