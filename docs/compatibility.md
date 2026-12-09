@@ -5,14 +5,15 @@ directly or through other libraries, must take care of itself.
 
 ## What it guarantees
 
-The safety properties in the [security model](security.md) hold whatever the caller does. A key, a password, a
-derived key and a decrypted plaintext are never taken or returned in a heap array, a `String` or a heap buffer: a
-heap segment where one belongs is refused, not copied. The exceptions are the ones a caller asks for by name: the
-hand-over copies `withBytes` and `withChars`, wiped when the callback returns; `fromBytes` and `fromChars`, which
-copy an array the caller already has into guarded memory and wipe it; and `XAes256Gcm.decryptNotSecret`, for data
-that is not secret, which verifies the tag before it writes to the heap. The plaintext to encrypt may be any
-segment, and `Sha256` takes heap segments too ([Using safe-buffers](usage.md#hashes-and-hmac-sha256)). Every failure
-path wipes what it wrote; no secret is in a message; a decryption that fails leaves no plaintext.
+The safety properties in the [security model](security.md) hold whatever the caller does. A key, a password, a key
+derived from a password and a decrypted plaintext are never taken or returned in a heap array, a `String` or a heap
+buffer: a heap segment where one belongs is refused, not copied. The exceptions are the ones a caller asks for by
+name: the hand-over copies `withBytes` and `withChars`, wiped when the callback returns; `fromBytes` and `fromChars`,
+which copy an array the caller already has into guarded memory and wipe it; and `XAes256Gcm.decryptNotSecret`, for
+data that is not secret, which verifies the tag before it writes to the heap. The plaintext to encrypt may be any
+segment, and so may `Sha256`'s message and result, a digest or a tag ([Using
+safe-buffers](usage.md#hashes-and-hmac-sha256)). Every failure path wipes what it wrote; no secret is in a message; a
+decryption that fails leaves no plaintext.
 
 Only modern cryptography is offered (AES-256-GCM, XAES-256-GCM, PBKDF2-HMAC-SHA256 with at least 600,000
 iterations, Argon2id, SHA-256, HMAC-SHA256, and signatures with RSA-PSS, ECDSA on P-256 and Ed25519), with minimum
