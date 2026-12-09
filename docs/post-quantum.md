@@ -1,0 +1,125 @@
+# Post-quantum security
+
+What a quantum computer would break, why every system needs a plan for it now, and what in safe-buffers is ready
+for it, what is not, and against which standard. The facts on the market are as of December 2026; the
+[sources](#sources) are at the end.
+
+## Why it matters now
+
+A large enough quantum computer breaks today's public-key cryptography (RSA, elliptic curves, Diffie-Hellman) with
+Shor's algorithm. Symmetric cryptography holds: Grover's algorithm only halves a key's strength, so a 256-bit key
+keeps about 128 bits. Nobody can say when such a machine will exist, but three things make the question urgent
+today rather than then:
+
+- **Harvest now, decrypt later.** Traffic recorded today can be decrypted once the machine exists. Whatever must stay
+  confidential for years is at risk now, if its key exchange is classical.
+- **The estimates keep falling.** In 2025, Google's Craig Gidney estimated that RSA-2048 could be factored in less
+  than a week by a machine with less than a million noisy qubits. That is about twenty times fewer qubits than the
+  2019 estimate.
+- **The deadlines are set.**
+  - **NIST** (IR 8547, final October 2026) deprecates quantum-vulnerable public-key cryptography (RSA, ECDSA, EdDSA,
+    Diffie-Hellman) after 2030 and disallows it after 2035. US federal high value assets and high impact systems must
+    use post-quantum key establishment by the end of 2030, and post-quantum signatures by the end of 2031
+    (OMB M-26-15).
+  - **The EU's coordinated roadmap** (June 2025) asks Member States for national plans by the end of 2026, high-risk
+    use cases migrated by the end of 2030, and medium-risk ones by the end of 2035. After those dates,
+    quantum-vulnerable public-key mechanisms are not to be used on their own. It recommends standardised, tested
+    hybrid solutions, and symmetric methods where they can replace public-key cryptography.
+  - **The UK's NCSC** sets 2028 for discovery and a plan, 2031 for the highest-priority migrations, and 2035 for
+    completing migration.
+  - **The NSA's CNSA 2.0** is required in all new acquisitions for US national security systems from
+    1 January 2027.
+
+The market has moved with them. About 70% of browser traffic to Cloudflare used post-quantum encryption in
+September 2026. F5 Labs found post-quantum key exchange on 54% of the top million websites, but on only 22% of those
+that Cloudflare doesn't host. So the large networks have moved, and much of the rest has not, which includes many of
+the servers and applications a library like this one runs in.
+
+## What safe-buffers offers
+
+- **Data at rest is quantum-resistant.** `Aes256Gcm` and `XAes256Gcm` take 256-bit keys only: NIST's highest
+  post-quantum security category (5), and the cipher CNSA 2.0 names. There is no AES-128, no CBC and no other
+  cipher. As far as is known today, data encrypted with them is not exposed by a quantum computer, as long as its
+  key was not sent under classical public-key cryptography.
+- **No quantum-vulnerable key transport.** `io.descoped.safe.crypto` has no RSA encryption and no Diffie-Hellman:
+  keys are made at random (`RandomBytes`), derived from passwords (`Pbkdf2`, `Argon2id`), or established by TLS. The
+  only public-key cryptography is the signatures (below).
+- **Hybrid post-quantum TLS.** `TlsSession` offers X25519MLKEM768 first on OpenSSL 3.5 or later: ML-KEM-768
+  (FIPS 203, the parameter set NIST recommends as the default) combined with X25519. A key from it stays secret as
+  long as either of the two holds. A server that supports it gets it. A test pins it: with OpenSSL 3.5, a server
+  that accepts only X25519MLKEM768 completes the handshake.
+- **256-bit keys first in TLS.** `TlsSession` offers AES-256-GCM and ChaCha20-Poly1305 before AES-128-GCM. Tests
+  check that a server that follows the client's order takes AES-256-GCM, and that a server that takes only
+  AES-128-GCM is still reached.
+- **The JDK's TLS too.** With `ClientKeyManager`, the key exchange is the JDK's. JDK 27, and JDK 25 in its current
+  updates (checked on 25.0.5), offer X25519MLKEM768 first by default.
+- **Keys off the heap, whatever the algorithm.** Guarded memory and keys held in OpenSSL don't depend on the
+  algorithm, and guarded memory holds a secret of any size.
+- **Algorithms by name, best first.** `key.algorithms()` lists what a key signs with, best first, and a caller picks
+  the first one the other side takes, so its code names no single algorithm. The library defines no stored format,
+  so callers version their own.
+
+## What is not post-quantum
+
+- **Signatures.** PS256, RS256, ES256 and EdDSA are classical: NIST deprecates them after 2030 and disallows them
+  after 2035. safe-buffers offers no post-quantum signature. A signature must hold only while it is checked, so
+  recording one gains an attacker nothing later. The exception is a signature that must hold for years, such as a
+  signed document or a long-lived token: that needs a post-quantum signature, from elsewhere.
+- **TLS on OpenSSL 3.0 to 3.4, and TLS 1.2.** The key exchange is classical (EC)DHE. Ubuntu 24.04 has OpenSSL 3.0;
+  Debian 13 and current Homebrew have 3.5.
+- **TLS with a server that doesn't support X25519MLKEM768.** It gets classical (EC)DHE, since the client still
+  offers it to reach such servers.
+- **The system's OpenSSL configuration** (`openssl.cnf`, a distribution's crypto policy) can change the groups TLS
+  offers, and remove X25519MLKEM768.
+- **TLS authentication.** The server's and the client's certificates and handshake signatures are classical (RSA
+  or ECDSA), as the certificates are issued.
+
+## Against which standard
+
+| What | In safe-buffers | NIST (IR 8547) | CNSA 2.0 |
+|---|---|---|---|
+| AES-256-GCM | `Aes256Gcm`; TLS's first choice | approved, category 5 | yes |
+| XAES-256-GCM | `XAes256Gcm` | not a NIST standard; built from AES-256 and a NIST SP 800-108r1 key derivation (CMAC-AES256) | no |
+| HMAC-SHA256, SHA-256 | `Sha256` | approved; symmetric primitives of at least 128 bits meet category 1 or more | no: SHA-384 or SHA-512 |
+| PBKDF2-HMAC-SHA256 | `Pbkdf2` | approved (SP 800-132) | no |
+| Argon2id | `Argon2id` | not a NIST standard (RFC 9106) | no |
+| X25519MLKEM768 | TLS 1.3, OpenSSL 3.5 or later; the JDK's TLS | ML-KEM-768 approved, the recommended default; a hybrid with it is allowed (SP 800-56C) | no: ML-KEM-1024 |
+| ChaCha20-Poly1305 | TLS | not a NIST standard (RFC 8439) | no |
+| AES-128-GCM | TLS, last | approved, category 1 | no |
+| (EC)DHE | TLS, after the hybrid; OpenSSL before 3.5; TLS 1.2 | deprecated after 2030, disallowed after 2035 | no |
+| PS256, RS256, ES256, EdDSA | `SigningKey`; mutual TLS | deprecated after 2030, disallowed after 2035 | no: a post-quantum signature |
+
+So safe-buffers follows NIST's post-quantum guidance where it is post-quantum, and says where it is not. It does not
+meet CNSA 2.0, which only systems under the NSA's rules need. It is not a FIPS 140 validated module, and makes no
+FIPS claim: it uses the system's OpenSSL, whatever that is configured with.
+
+## What an application does
+
+- **Run OpenSSL 3.5 or later** wherever `TlsSession` is used, and check that the platform's OpenSSL configuration
+  keeps X25519MLKEM768.
+- **Use TLS 1.3.** Only TLS 1.3 has the hybrid key exchange.
+- **Run a current JDK** for the JDK's own TLS, and keep its default groups.
+- **Encrypt what must stay confidential for years** with `Aes256Gcm` or `XAes256Gcm`, and don't send its key under
+  classical public-key cryptography.
+- **Know which signatures must last.** Short-lived ones (a TLS handshake, a token that expires in minutes) are fine
+  classical until the deadlines. Long-lived ones need a post-quantum signature, which safe-buffers does not offer.
+
+## Sources
+
+Only primary sources: the standards bodies and agencies themselves, the research paper, and the measurements of
+those who made them.
+
+- NIST IR 8547, *Transition to Post-Quantum Cryptography Standards*, October 2026:
+  <https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf>
+- EU Member States with the European Commission, *A Coordinated Implementation Roadmap for the Transition to
+  Post-Quantum Cryptography*, June 2025:
+  <https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography>
+- NCSC, *Timelines for migration to post-quantum cryptography*: <https://www.ncsc.gov.uk/guidance/pqc-migration-timelines>
+- NSA, *CNSA 2.0 FAQ*, version 2.2, October 2026:
+  <https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0__FAQ_v2.2.PDF>
+- C. Gidney (Google Quantum AI), *How to factor 2048 bit RSA integers with less than a million noisy qubits*, 2025:
+  <https://arxiv.org/abs/2505.15917>
+- Cloudflare, *Is your domain using post-quantum encryption? Now you can see for yourself*, September 2026:
+  <https://blog.cloudflare.com/post-quantum-visibility/>
+- F5 Labs, *2026 State of PQC on the Web*, September 2026: <https://www.f5.com/labs/articles/2026-state-of-pqc-on-the-web>
+- C2SP, *XAES-256-GCM*: <https://github.com/C2SP/C2SP/blob/main/XAES-256-GCM.md>

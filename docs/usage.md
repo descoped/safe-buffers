@@ -288,7 +288,7 @@ try (TlsContext context = TlsContext.create(null);          // the system's trus
 - The key exchange uses OpenSSL's default groups, unless the system's OpenSSL configuration changes them. On
   OpenSSL 3.5 or later, TLS 1.3 offers the hybrid post-quantum X25519MLKEM768 first, and classical (EC)DHE after it.
   With an older OpenSSL, the key exchange is classical (EC)DHE, and TLS 1.2 takes ECDHE only
-  ([Against a quantum computer](security.md#against-a-quantum-computer)).
+  ([Post-quantum security](post-quantum.md)).
 - The server's certificate must chain to a trusted root and match the host name (or the IP address); SNI is sent
   for host names. The trusted roots are the system's (OpenSSL's default locations), or, given a CA file, only the
   certificates in that PEM file. `javax.net.ssl.trustStore` does not apply.
@@ -341,7 +341,7 @@ try (Secret pem = memory.read(channel, 16_384);
   JDK's, on the Java heap. For a connection whose secrets stay in native memory too, use `TlsSession`.
 - **The key exchange** is the JDK's. JDK 27, and JDK 25 in its current updates (checked on 25.0.5), offer the hybrid
   post-quantum X25519MLKEM768 first by default.
-- RSA keys only, for now. TLS 1.3 signs with PSS only, so a key restricted to `RS256` (a JWK whose `alg` is `RS256`)
+- RSA keys only. TLS 1.3 signs with PSS only, so a key restricted to `RS256` (a JWK whose `alg` is `RS256`)
   works in TLS 1.2 alone.
 
 ## UTF-8 and Base64

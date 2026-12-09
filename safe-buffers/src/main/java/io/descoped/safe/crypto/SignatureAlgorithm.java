@@ -7,8 +7,7 @@ import java.util.Optional;
 
 /**
  * The signatures a {@link SigningKey} makes, by their JOSE names (RFC 7518, RFC 8037). Modern ones, and RS256 where
- * a peer requires it: RSA-PSS, RSASSA-PKCS1-v1_5, ECDSA on P-256 and Ed25519. More may be added, such as ML-DSA once
- * it is settled for JOSE.
+ * a peer requires it: RSA-PSS, RSASSA-PKCS1-v1_5, ECDSA on P-256 and Ed25519. All are classical, not post-quantum.
  */
 public enum SignatureAlgorithm {
 
