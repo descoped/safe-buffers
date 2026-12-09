@@ -33,25 +33,40 @@ final class PasswordKdf {
     private PasswordKdf() {
     }
 
+    /** The KDFs: OpenSSL's name for each, and the name messages give it. */
+    enum Kdf {
+        PBKDF2("PBKDF2", "PBKDF2"),
+        ARGON2ID("ARGON2ID", "Argon2id");
+
+        private final String openSsl;
+        private final String label;
+
+        Kdf(String openSsl, String label) {
+            this.openSsl = openSsl;
+            this.label = label;
+        }
+    }
+
     /**
-     * Derives {@code out.byteSize()} bytes with the KDF {@code name}. {@code numbers} are unsigned 32-bit parameters,
+     * Derives {@code out.byteSize()} bytes with {@code kdf}. {@code numbers} are unsigned 32-bit parameters,
      * {@code wide} unsigned 64-bit ones, {@code strings} UTF-8 ones. {@code out} is zeroed if it fails.
      */
-    static void derive(String name, String label, MemorySegment password, MemorySegment salt,
-                       Map<String, Integer> numbers, Map<String, Long> wide, Map<String, String> strings,
-                       MemorySegment out) {
+    static void derive(Kdf kdf, MemorySegment password, MemorySegment salt, Map<String, Integer> numbers,
+                       Map<String, Long> wide, Map<String, String> strings, MemorySegment out) {
+        String name = kdf.openSsl;
+        String label = kdf.label;
         OpenSsl ssl = OpenSsl.get();
         ssl.clearErrors();
         boolean done = false;
         try (Arena arena = Arena.ofConfined()) {
-            MemorySegment kdf = call(() -> (MemorySegment) ssl.kdfFetch.invokeExact(MemorySegment.NULL,
+            MemorySegment fetched = call(() -> (MemorySegment) ssl.kdfFetch.invokeExact(MemorySegment.NULL,
                     arena.allocateFrom(name), MemorySegment.NULL));
-            if (kdf.equals(MemorySegment.NULL)) {
+            if (fetched.equals(MemorySegment.NULL)) {
                 throw new SafeBuffersException(label + " is not available in this OpenSSL: " + ssl.errors());
             }
-            MemorySegment ctx = call(() -> (MemorySegment) ssl.kdfCtxNew.invokeExact(kdf));
+            MemorySegment ctx = call(() -> (MemorySegment) ssl.kdfCtxNew.invokeExact(fetched));
             call(() -> {
-                ssl.kdfFree.invokeExact(kdf);
+                ssl.kdfFree.invokeExact(fetched);
                 return null;
             });
             if (ctx.equals(MemorySegment.NULL)) {

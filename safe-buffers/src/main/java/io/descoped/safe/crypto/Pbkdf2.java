@@ -49,7 +49,7 @@ public final class Pbkdf2 {
             throw new IllegalArgumentException("PBKDF2 needs at least " + MIN_ITERATIONS + " iterations, not "
                     + iterations);
         }
-        PasswordKdf.derive("PBKDF2", "PBKDF2", password, salt, Map.of(), Map.of("iter", (long) iterations),
+        PasswordKdf.derive(PasswordKdf.Kdf.PBKDF2, password, salt, Map.of(), Map.of("iter", (long) iterations),
                 Map.of("digest", "SHA256"), out);
     }
 
