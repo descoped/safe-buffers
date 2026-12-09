@@ -80,18 +80,23 @@ A large enough quantum computer would break today's public-key cryptography (RSA
 with Shor's algorithm. It would weaken symmetric cryptography with Grover's algorithm, which roughly halves a key's
 strength. This is where safe-buffers stands.
 
-- **Encryption, MACs, hashes and keys from passwords hold.** AES-256-GCM and XAES-256-GCM take 256-bit keys only,
-  which keep about 128 bits of strength against Grover's algorithm. There is no AES-128, which would keep about 64.
-  HMAC-SHA256 with a 32-byte key, and SHA-256, stay strong too. PBKDF2 and Argon2id derive keys of the length asked
-  for, 32 bytes for AES-256. How hard a password is to guess still depends on the password. Data encrypted with the
-  library today is not exposed by a future quantum computer, as long as its key was never sent under classical
-  public-key cryptography.
+- **Encryption, MACs, hashes and keys from passwords hold.** In `io.descoped.safe.crypto`, AES-256-GCM and
+  XAES-256-GCM take 256-bit keys only, which keep about 128 bits of strength against Grover's algorithm. There is no
+  AES-128 there, which would keep about 64. HMAC-SHA256 with a 32-byte key, and SHA-256, stay strong too. PBKDF2 and
+  Argon2id derive keys of the length asked for, 32 bytes for AES-256. How hard a password is to guess still depends
+  on the password. Data encrypted with the library today is not exposed by a future quantum computer, as long as its
+  key was never sent under classical public-key cryptography.
+- **TLS traffic may use AES-128.** A `TlsSession` offers AES-128-GCM, and AES-256-GCM and ChaCha20-Poly1305 with
+  256-bit keys; the server chooses. TLS 1.3 requires every server to support AES-128-GCM, so leaving it out would cut
+  off servers that offer nothing else. NIST defines its lowest post-quantum security category by AES-128, so the
+  session cipher is not where recorded traffic is weakest: the key exchange is.
 - **TLS key exchange is hybrid post-quantum where OpenSSL offers it.** Traffic recorded today can be decrypted later
-  if its key exchange falls ("harvest now, decrypt later"). `TlsSession` uses OpenSSL's default groups. OpenSSL 3.5
-  and later offer X25519MLKEM768 first: ML-KEM-768 (FIPS 203) combined with X25519, which holds as long as either
-  holds. A server that supports it gets it; with any other server the key exchange is classical ECDHE. The key
-  exchange is also classical ECDHE with OpenSSL 3.0 to 3.4 (Ubuntu 24.04 has 3.0) and in TLS 1.2. A test pins this:
-  with OpenSSL 3.5, a server that takes only X25519MLKEM768 completes the handshake.
+  if its key exchange falls ("harvest now, decrypt later"). `TlsSession` uses OpenSSL's default groups, unless the
+  system's OpenSSL configuration (`openssl.cnf`, a distribution's crypto policy) changes them. OpenSSL 3.5 and later
+  offer X25519MLKEM768 first: ML-KEM-768 (FIPS 203) combined with X25519, which holds as long as either holds. A
+  server that supports it gets it; with any other server the key exchange is classical (EC)DHE. So it is with
+  OpenSSL 3.0 to 3.4 (Ubuntu 24.04 has 3.0), and in TLS 1.2, which takes ECDHE only. A test pins this: with
+  OpenSSL 3.5, a server that takes only X25519MLKEM768 completes the handshake.
 - **The JDK's TLS chooses its own.** With `ClientKeyManager` the key exchange is the JDK's, whatever the OpenSSL
   version. JDK 27, and JDK 25 in its current updates (checked on 25.0.5), offer X25519MLKEM768 first by default.
 - **Signatures are classical.** PS256, RS256, ES256 and EdDSA would all fall to a quantum computer. A signature

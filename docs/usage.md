@@ -284,9 +284,10 @@ try (TlsContext context = TlsContext.create(null);          // the system's trus
 ```
 
 - TLS 1.3 or 1.2, with AES-GCM or ChaCha20-Poly1305 only; no renegotiation, no compression.
-- The key exchange uses OpenSSL's default groups. On OpenSSL 3.5 or later, TLS 1.3 offers the hybrid post-quantum
-  X25519MLKEM768 first, and classical ECDHE after it. With an older OpenSSL, and in TLS 1.2, the key exchange is
-  ECDHE only ([Against a quantum computer](security.md#against-a-quantum-computer)).
+- The key exchange uses OpenSSL's default groups, unless the system's OpenSSL configuration changes them. On
+  OpenSSL 3.5 or later, TLS 1.3 offers the hybrid post-quantum X25519MLKEM768 first, and classical (EC)DHE after it.
+  With an older OpenSSL, the key exchange is classical (EC)DHE, and TLS 1.2 takes ECDHE only
+  ([Against a quantum computer](security.md#against-a-quantum-computer)).
 - The server's certificate must chain to a trusted root and match the host name (or the IP address); SNI is sent
   for host names. The trusted roots are the system's (OpenSSL's default locations), or, given a CA file, only the
   certificates in that PEM file. `javax.net.ssl.trustStore` does not apply.

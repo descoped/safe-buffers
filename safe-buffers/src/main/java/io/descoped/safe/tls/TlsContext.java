@@ -19,8 +19,9 @@ import static io.descoped.safe.internal.OpenSsl.call;
  *
  * <ul>
  *     <li>TLS 1.3 or 1.2, with AES-GCM or ChaCha20-Poly1305 only; no renegotiation, no compression. The key exchange
- *     is OpenSSL's default groups: on OpenSSL 3.5 or later TLS 1.3 offers the hybrid post-quantum X25519MLKEM768
- *     first, then ECDHE; with an older OpenSSL, and in TLS 1.2, ECDHE only.
+ *     uses OpenSSL's default groups, unless the system's OpenSSL configuration changes them: on OpenSSL 3.5 or later
+ *     TLS 1.3 offers the hybrid post-quantum X25519MLKEM768 first, then classical (EC)DHE; with an older OpenSSL,
+ *     classical (EC)DHE. TLS 1.2 takes ECDHE only.
  *     OpenSSL clears decrypted data from its buffers once it is handed over ({@code SSL_OP_CLEANSE_PLAINTEXT}).</li>
  *     <li>The server's certificate must chain to a trusted root: the system's (OpenSSL's default locations) or, if a
  *     CA file is given, only the certificates in that PEM file. Its name must match the host, or its IP address the

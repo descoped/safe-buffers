@@ -20,8 +20,9 @@ the legacy PEM forms are not read, and a key a user has in one is converted once
 algorithms, modes or formats beyond that one, and no path for data a user wrote with them: a user that has such data
 deals with it in its own code.
 
-Symmetric keys are 256 bits only, which keeps them strong against a quantum computer. On OpenSSL 3.5 or later, TLS
-takes a hybrid post-quantum key exchange. The signatures are classical; the
+The keys of `io.descoped.safe.crypto` are 256 bits only, which keeps them strong against a quantum computer; TLS
+also offers AES-128-GCM, which every TLS 1.3 server must support. On OpenSSL 3.5 or later, TLS takes a hybrid
+post-quantum key exchange. The signatures are classical; the
 [security model](security.md#against-a-quantum-computer) says what that means.
 
 ## What a version promises
