@@ -36,9 +36,10 @@ try (SecretMemory memory = SecretMemory.create(Map.of());
 
 ## Post-quantum
 
-Data recorded today can be decrypted once a large enough quantum computer exists. NIST deprecates RSA and
-elliptic-curve cryptography after 2030 and disallows them after 2035, and the EU wants high-risk systems migrated
-by the end of 2030. safe-buffers is ready for that where it matters most, in what keeps data confidential:
+No quantum computer has broken today's public-key cryptography, but data recorded today could be decrypted if one
+ever does. NIST deprecates RSA and elliptic-curve cryptography after 2030 and disallows them after 2035, and the EU
+wants high-risk systems migrated by the end of 2030. safe-buffers is prepared for it in what keeps data
+confidential:
 
 - **Encryption is quantum-resistant.** AES-256 only, never AES-128, and no RSA or Diffie-Hellman key transport.
 - **TLS is hybrid post-quantum.** TLS 1.3 takes X25519 with ML-KEM-768 (FIPS 203) on OpenSSL 3.5 or later,
