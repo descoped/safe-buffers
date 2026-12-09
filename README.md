@@ -8,7 +8,8 @@ core dump shows it all. safe-buffers keeps secret values outside the heap, in me
 against swapping, excluded from core dumps and forked children, and readable only inside a callback. The cryptography
 (SHA-256, HMAC-SHA256, AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id, random keys, and signatures with private keys
 that live in OpenSSL) and TLS work on that memory in place, through OpenSSL, so a key, a password or a plaintext never
-needs a heap copy. A canary heap-dump test proves every path.
+needs a heap copy. For mutual TLS in the JDK's own TLS, the client's private key can stay in OpenSSL too. A canary
+heap-dump test proves every path.
 
 ```java
 try (SecretMemory memory = SecretMemory.create(Map.of());
