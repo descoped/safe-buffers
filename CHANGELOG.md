@@ -33,4 +33,8 @@ Not released yet. The first release.
   as the JDK's `PublicKey`.
 - `io.descoped.safe.crypto.RandomBytes`: random keys straight into guarded memory, and public random bytes for salts.
 - `io.descoped.safe.tls`: a TLS client through OpenSSL on memory buffers, so plaintext never passes through the heap.
+- `io.descoped.safe.tls.ClientKeyManager` and `SigningKeyProvider`: mutual TLS in the JDK's own TLS (`SSLSocket`,
+  `SSLEngine`, `HttpClient`) with an RSA client key that stays in OpenSSL. The JDK is given a key it cannot read and
+  signs the handshake through the provider (PS256, or RS256 for TLS 1.2's `rsa_pkcs1_sha256`); the application
+  installs the provider. The handshake and traffic secrets are the JDK's, on the heap.
 - `safe-buffers-test-support`: the canary heap-dump harness, to prove that your own code keeps a secret off the heap.

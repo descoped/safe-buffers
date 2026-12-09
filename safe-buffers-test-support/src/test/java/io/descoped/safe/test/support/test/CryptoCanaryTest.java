@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.SecretKeySpec;
+import java.io.IOException;
 import java.lang.foreign.MemorySegment;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
@@ -20,12 +21,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyPairGenerator;
+import java.security.KeyStore;
 import java.security.interfaces.RSAPrivateCrtKey;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -151,6 +155,47 @@ class CryptoCanaryTest {
         Files.write(file, jwk ? rsaJwk(key).getBytes(StandardCharsets.US_ASCII) : key.getEncoded());
         HeapCanary.Run run = HeapCanary.create(dir).run(SUBJECT, "sign-rsa", file.toString()).assertClean();
         assertTrue(run.output().contains("SIGNED true"), run.output());
+        assertRsaKeyNotInTheDump(key, true);
+    }
+
+    /**
+     * The client key of mutual TLS in the JDK's TLS ({@code ClientKeyManager}) stays off the heap: after handshakes in
+     * TLS 1.3 and TLS 1.2, d, p and q are in no heap dump. The handshake's own secrets are JSSE's, on the heap; they
+     * are not the subject.
+     */
+    @Test
+    void aClientKeyForTheJdksTlsStaysOffTheHeap() throws Exception {
+        Path keys = Files.createDirectory(dir.resolve("keys"));
+        KeyStore server = keytool(keys, "server", "EC", "-groupname", "secp256r1", "-sigalg", "SHA256withECDSA");
+        KeyStore client = keytool(keys, "client", "RSA", "-keysize", "2048", "-sigalg", "SHA256withRSA");
+        assertTrue(server.containsAlias("server"));
+        RSAPrivateCrtKey key = (RSAPrivateCrtKey) client.getKey("client", PASSWORD);
+        Files.write(keys.resolve("client.der"), key.getEncoded());
+        Files.write(keys.resolve("client.crt"), client.getCertificate("client").getEncoded());
+        Files.delete(keys.resolve("client.p12"));
+        HeapCanary.Run run = HeapCanary.create(dir).run(SUBJECT, "jsse-rsa", keys.toString()).assertClean();
+        assertTrue(run.output().contains("SIGNED true"), run.output());
+        assertRsaKeyNotInTheDump(key, false);
+    }
+
+    private static final char[] PASSWORD = "password".toCharArray();
+
+    private static KeyStore keytool(Path dir, String name, String algorithm, String... options) throws Exception {
+        Path store = dir.resolve(name + ".p12");
+        List<String> command = new ArrayList<>(List.of(
+                Path.of(System.getProperty("java.home"), "bin", "keytool").toString(), "-genkeypair", "-alias", name,
+                "-keyalg", algorithm, "-dname", "CN=" + name, "-validity", "2", "-keystore", store.toString(),
+                "-storetype", "PKCS12", "-storepass", new String(PASSWORD)));
+        command.addAll(List.of(options));
+        Process keytool = new ProcessBuilder(command).redirectErrorStream(true).start();
+        String output = new String(keytool.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertTrue(keytool.waitFor(60, TimeUnit.SECONDS));
+        assertEquals(0, keytool.exitValue(), output);
+        return KeyStore.getInstance(store.toFile(), PASSWORD);
+    }
+
+    /** d, p and q, as bytes in any encoding, and as Base64url text where {@code text}, are in no heap dump in dir. */
+    private void assertRsaKeyNotInTheDump(RSAPrivateCrtKey key, boolean text) throws IOException {
         Path dump;
         try (Stream<Path> files = Files.list(dir)) {
             dump = files.filter(f -> f.getFileName().toString().endsWith(".hprof")).findFirst().orElseThrow();
@@ -163,10 +208,12 @@ class CryptoCanaryTest {
             byte[] middle = Arrays.copyOfRange(bytes, bytes.length / 2, bytes.length / 2 + 32);
             assertEquals(-1, indexOf(heap, middle), value.getKey() + " is in the heap dump");
             assertEquals(List.of(), CanaryScan.of(middle).scan(dump), value.getKey() + ", in any encoding");
-            String text = unsigned(value.getValue());
-            byte[] textMiddle = text.substring(text.length() / 2, text.length() / 2 + 32)
-                    .getBytes(StandardCharsets.US_ASCII);
-            assertEquals(-1, indexOf(heap, textMiddle), value.getKey() + "'s Base64url is in the heap dump");
+            if (text) {
+                String encoded = unsigned(value.getValue());
+                byte[] textMiddle = encoded.substring(encoded.length() / 2, encoded.length() / 2 + 32)
+                        .getBytes(StandardCharsets.US_ASCII);
+                assertEquals(-1, indexOf(heap, textMiddle), value.getKey() + "'s Base64url is in the heap dump");
+            }
         }
     }
 

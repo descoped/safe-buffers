@@ -13,7 +13,7 @@ outside this repository, as are plans and work notes: the repository holds only 
 | Module | JPMS module | Role |
 |---|---|---|
 | `safe-buffers-project` (root) | n/a | parent and aggregator, published as the parent POM |
-| `safe-buffers` | `io.descoped.safe` | `Secret`, `SecretMemory`, `Utf8`, `SecretBase64` and `SafeBuffersException` (`io.descoped.safe`); SHA-256, HMAC-SHA256, AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id, random bytes and `SigningKey` (PS256, RS256, ES256, EdDSA) (`io.descoped.safe.crypto`); TLS through OpenSSL (`io.descoped.safe.tls`); the slabs, libc, the OpenSSL binding and UTF-8 in `io.descoped.safe.internal`, exported to no module |
+| `safe-buffers` | `io.descoped.safe` | `Secret`, `SecretMemory`, `Utf8`, `SecretBase64` and `SafeBuffersException` (`io.descoped.safe`); SHA-256, HMAC-SHA256, AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id, random bytes and `SigningKey` (PS256, RS256, ES256, EdDSA) (`io.descoped.safe.crypto`); TLS through OpenSSL, and `ClientKeyManager` and `SigningKeyProvider` for mutual TLS in the JDK's TLS with a key in OpenSSL (`io.descoped.safe.tls`); the slabs, libc, the OpenSSL binding and UTF-8 in `io.descoped.safe.internal`, exported to no module |
 | `safe-buffers-test-support` | `io.descoped.safe.test.support` | the canary heap-dump harness (`HeapCanary`, `HeapDump`, `CanaryScan`), published for users' test scope |
 | `safe-buffers-coverage` | n/a | one JaCoCo report over every module, for SonarCloud; never published |
 
@@ -22,7 +22,8 @@ outside this repository, as are plans and work notes: the repository holds only 
 ## Invariants (never violate)
 
 - **Java 25 baseline** (`java.version` 25 in the root POM, the same number in `.java-version`): every class file is
-  Java 25 whatever JDK builds it. CI sets up the JDK from `.java-version`. Change the baseline in both files together.
+  Java 25 whatever JDK builds it. CI sets up the JDK from `.java-version`, and runs the tests once more on the newest
+  JDK (job `newest-jdk`, bumped when a JDK is released). Change the baseline in both files together.
 - **One reactor, one version.** Every module inherits the root POM and is released with it; modules depend on each
   other with `${project.version}`. Dependency versions are properties in the root POM.
 - **No runtime dependency.** JSpecify is `requires static` (compile time only). Nothing else.
@@ -36,7 +37,10 @@ outside this repository, as are plans and work notes: the repository holds only 
   before it writes to the heap. Every failure path wipes what it wrote. Secret bytes are never logged, never in an
   exception message, `toString` or test output. A decryption that fails leaves no plaintext the caller can see.
 - **OpenSSL 3 only, through FFM** (`java.lang.foreign`), never the JDK's `SSLEngine` or JCE for secret material: they
-  copy through heap arrays. Known-answer tests compare every cryptographic result with the JDK's.
+  copy through heap arrays. Known-answer tests compare every cryptographic result with the JDK's. The one bridge to
+  the JDK's TLS is `ClientKeyManager` with `SigningKeyProvider`, for mutual TLS: the JDK gets a key with no encoding
+  and signatures, never key bytes. The provider takes only its own keys, and the application installs it, never the
+  library. The JDK's own session secrets stay on its heap, an accepted limit that the docs state.
 - **Always the latest stable version** of every library, plugin and action. Pre-releases only on request. Old and
   outdated code and configuration is removed, not carried along.
 - **Publishing.** Releases only on the owner's word ("release X.Y.Z" approves every step), to Maven Central, by the

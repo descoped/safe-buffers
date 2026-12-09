@@ -28,6 +28,7 @@ The JDK's `MessageDigest` and `Mac` copying keys and messages to the heap | SHA-
 The JDK's `Cipher`, `PBEKeySpec` and `SecureRandom` holding keys, passwords and plaintext in heap arrays | AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id and random keys through OpenSSL, from and into native memory; a heap segment for a key, a password, a derived key or a decrypted plaintext is refused, except by `XAes256Gcm.decryptNotSecret`, for data the caller says is not secret.
 A GCM nonce used twice, which gives away the authentication key | Encryption takes only a nonce the library made, and only once; there is no way to supply one.
 The JDK's `KeyFactory`, `KeyStore` and `Signature`, and JOSE libraries, keeping private keys in heap objects for as long as they sign | `SigningKey` reads PKCS#8 or a private JWK from a `Secret` straight into OpenSSL, or generates the key there; the key signs in place, in OpenSSL's native memory, and only the public key, the message and the signature are on the heap.
+The JDK's TLS holding a client's private key in a heap object for mutual TLS | `ClientKeyManager` gives the JDK a key with no encoding, which signs the handshake through `SigningKeyProvider`, in OpenSSL. The JDK's own handshake and traffic secrets are still on the heap (see below).
 Plaintext from a ciphertext that was changed | Decryption leaves no plaintext unless the tag verifies: the output is zeroed, or the new secret is never made, and `AuthenticationException` says nothing about why. `decryptNotSecret` checks the tag before it writes to the heap at all, so no plaintext that has not been verified reaches the heap, as long as the ciphertext does not change during the call.
 The JDK's charset decoders keeping heap buffers | `withChars` and `fromChars` encode and decode UTF-8 themselves, strictly.
 `java.util.Base64` decoding a key stored as text into heap arrays | `SecretBase64` decodes native to native, strictly and in constant time with respect to the characters.
@@ -63,6 +64,11 @@ A secret in an error | Messages say what failed, never a value.
   OpenSSL would then take from it what other calls need too, such as Argon2id's working memory, which fails once it is
   full. While a key is read, its PKCS#8 or JWK form is decoded in native memory the call owns, wiped before it
   returns; the `Secret` it is read from stays in guarded memory.
+- **Mutual TLS in the JDK's TLS.** With `ClientKeyManager`, only the client's private key stays off the heap: the
+  JDK gets signatures, never the key's bytes. The connection itself is the JDK's. Its handshake and traffic secrets,
+  and the plaintext it sends and receives, are on the Java heap, as with any JDK TLS connection. Where they must not
+  be, use `TlsSession`, which keeps them in OpenSSL. The handshake data the provider signs is not secret, and is
+  gathered on the heap.
 - **Side channels** such as Spectre-class attacks are out of scope.
 - **Without `memfd_secret`,** the pages are locked, guarded and kept out of dumps, but remain in the kernel's direct
   map. `SecretMemory.isHiddenFromKernel()` tells which, and a fallback is logged once.
@@ -85,7 +91,8 @@ AES-256-GCM and XAES-256-GCM with the canary as the key and as the plaintext (en
 XAES-256-GCM also the values derived from the key, L, K1 and the per-message key, none of which may be in the dump),
 PBKDF2 and Argon2id with the canary as the password, signing keys (the canary as an Ed25519 or P-256 private key read
 as PKCS#8 DER, PEM or a JWK, and an RSA key read from a file, whose `d`, `p` and `q` may not be in the dump) that
-sign, and TLS in both directions. A child JVM gets a random
+sign, the RSA client key of mutual TLS in the JDK's TLS after handshakes in TLS 1.3 and 1.2 (its `d`, `p` and `q`),
+and TLS in both directions. A child JVM gets a random
 48-character canary only through that path, uses it, checksums it in place to show it really read it, closes
 everything and dumps its whole heap, unreachable objects included. The test
 fails if the dump holds a copy of the canary in ASCII or UTF-8, UTF-16 (either byte order), hex (lower or upper case),

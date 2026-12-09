@@ -292,6 +292,46 @@ try (TlsContext context = TlsContext.create(null);          // the system's trus
 
 A `TlsContext` is thread-safe; a `TlsSession` is one connection, used by one thread at a time.
 
+### Mutual TLS in the JDK's TLS: `ClientKeyManager`
+
+When a connection has to go through the JDK's own TLS (`HttpClient`, `SSLSocket`, `SSLEngine`) and the server asks
+for a client certificate, as Maskinporten and HelseID do, the client's RSA key can still stay in OpenSSL. A
+`ClientKeyManager` gives the JDK a private key it cannot read (no encoding), and the JDK signs the handshake through
+`SigningKeyProvider`, which signs with the `SigningKey`. The JDK looks signatures up in the providers installed in the
+process, so the application installs the provider once; the library never does it on its own.
+
+```java
+SigningKeyProvider.install();                                // once per process; any number of calls is fine
+try (Secret pem = memory.read(channel, 16_384);
+     SigningKey key = SigningKey.fromPkcs8(pem);
+     ClientKeyManager keys = ClientKeyManager.of(key, chain)) {  // closing either closes the key
+    SSLContext context = SSLContext.getInstance("TLS");
+    context.init(new KeyManager[]{keys}, trustManagers, null);
+    SSLParameters parameters = context.getDefaultSSLParameters();
+    parameters.setSignatureSchemes(schemes);                 // see below
+    HttpClient client = HttpClient.newBuilder().sslContext(context).sslParameters(parameters).build();
+    // ... connections, while the key manager is open
+}
+```
+
+- **What it signs.** TLS 1.3's `rsa_pss_rsae_sha256` (`PS256`), and in TLS 1.2 also `rsa_pkcs1_sha256` (`RS256`).
+  The server's certificate request decides which, in its own order. Any other scheme, such as `rsa_pss_rsae_sha384`,
+  is refused when the JDK sets its parameters, and the JDK goes on to the next scheme the server lists. A server that
+  lists neither of the two for RSA can't be reached with such a key. On JDK 27, the client's own signature schemes
+  (`setSignatureSchemes`, as above) limit the choice as well, so such a server gets no certificate at all. The same
+  list also governs the server's signature, so keep the schemes the server's certificate needs, such as
+  `ecdsa_secp256r1_sha256`. JDK 25 ignores that list for the client's signature, and only the refusal applies.
+- **Which servers get the certificate.** Only a server whose certificate request names an issuer of a certificate
+  in the chain, or names none. The chain starts with the key's own certificate. A key manager is for client
+  connections only.
+- **The provider takes only these keys.** It refuses every other key, so installing it changes nothing for any other
+  signature in the process.
+- **Closing.** The key manager takes the key over. Closing it, or destroying the private key the JDK was given,
+  closes the key. A connection whose handshake is done keeps working, and a new one gets no certificate.
+- **What stays off the heap.** Only the private key. The handshake and traffic secrets of a JDK TLS session are the
+  JDK's, on the Java heap. For a connection whose secrets stay in native memory too, use `TlsSession`.
+- RSA keys only, for now.
+
 ## UTF-8 and Base64
 
 `Utf8.isValid(segment)` tells whether memory is valid UTF-8, reading it in place: for code that must choose an
