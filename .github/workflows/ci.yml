@@ -2,10 +2,10 @@ name: CI
 
 # On the baseline JDK, the version in .java-version (also the POM's java.version): the build compiles with `release`
 # set to it, and it is the oldest runtime users have. Every run: build, tests and Javadoc of every module, and the JPMS
-# consumer smoke test, on Linux x86_64, and on Linux aarch64 once the repository is public (GitHub's arm64 runners are
-# free for public repositories only), the tests once more with OpenSSL 3.5 (job openssl), and once more on the newest
-# JDK (job newest-jdk). Pushes to main, and pull requests from this repository, add coverage and the SonarCloud
-# analysis on x86_64 (not gating; pull requests from forks get no token). CI publishes nothing to Maven
+# consumer smoke test, on Linux x86_64 and aarch64 (GitHub's arm64 runners are free for public repositories only, so a
+# private copy builds on x86_64 alone), the tests once more with OpenSSL 3.5 (job openssl), and once more
+# on the newest JDK (job newest-jdk). Pushes to main, and pull requests from this repository, add coverage and the
+# SonarCloud analysis on x86_64 (not gating; pull requests from forks get no token). CI publishes nothing to Maven
 # Central: the Release workflow does. After a green build on main, a push or a run by hand publishes SNAPSHOTs to
 # maven.descoped.io (job snapshot), never a release; other branches and pull requests publish nothing.
 on:
