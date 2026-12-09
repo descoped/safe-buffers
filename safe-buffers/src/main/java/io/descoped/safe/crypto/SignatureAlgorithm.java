@@ -16,8 +16,7 @@ public enum SignatureAlgorithm {
     PS256(Digest.SHA256, List.of("PS256")),
     /**
      * RSASSA-PKCS1-v1_5 with SHA-256 (RFC 7518 section 3.3), for an RSA key: the older RSA signature, for peers that
-     * take no other, such as Maskinporten. Prefer {@link #PS256} where a peer takes both. It is also TLS 1.2's
-     * {@code rsa_pkcs1_sha256}.
+     * take no other. Prefer {@link #PS256} where a peer takes both. It is also TLS 1.2's {@code rsa_pkcs1_sha256}.
      */
     RS256(Digest.SHA256, List.of("RS256")),
     /**

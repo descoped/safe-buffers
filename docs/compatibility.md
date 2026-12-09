@@ -13,7 +13,7 @@ leaves no plaintext. A heap segment where a secret belongs is refused, not copie
 Only modern cryptography is offered (AES-256-GCM, XAES-256-GCM, PBKDF2-HMAC-SHA256 with at least 600,000
 iterations, Argon2id, SHA-256, HMAC-SHA256, and signatures with RSA-PSS, ECDSA on P-256 and Ed25519), with minimum
 parameters it enforces. One older signature is there because peers still require it: RS256 (RSASSA-PKCS1-v1_5 with
-SHA-256, on RSA keys of at least 2048 bits), which services such as Maskinporten take and nothing newer, and which
+SHA-256, on RSA keys of at least 2048 bits), which some services take and nothing newer, and which
 TLS 1.2 calls `rsa_pkcs1_sha256`. An RSA key lists it after PS256, so a caller that picks the best both sides take
 uses PSS wherever it can. Private keys are read as unencrypted PKCS#8 or a private JWK; PKCS#12, encrypted PKCS#8 and
 the legacy PEM forms are not read, and a key a user has in one is converted once with `openssl`. There are no legacy
@@ -39,10 +39,9 @@ goes, goes in the release that says so.
 ## One version per application
 
 A JVM loads one `safe-buffers` jar. Maven chooses it by "nearest wins", not "newest wins": when two libraries depend
-on different versions (secrets-client on one, encryption-util on another, say), the version nearest to the application
-in the dependency tree is used, and a library built against a newer one can then fail at run time with
-`NoSuchMethodError` or `NoClassDefFoundError`. So an application that has safe-buffers through more than one library
-chooses the version itself:
+on different versions, the version nearest to the application in the dependency tree is used, and a library built
+against a newer one can then fail at run time with `NoSuchMethodError` or `NoClassDefFoundError`. So an application
+that has safe-buffers through more than one library chooses the version itself:
 
 ```xml
 <dependencyManagement>
