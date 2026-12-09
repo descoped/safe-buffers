@@ -328,7 +328,9 @@ try (Secret pem = memory.read(channel, 16_384);
   signature in the process.
 - **Closing.** The key manager takes the key over. Closing it, or destroying the private key the JDK was given,
   closes the key. A connection whose handshake is done keeps working, a handshake that starts afterwards gets no
-  certificate, and one that had already chosen it fails.
+  certificate, and one that had already chosen it fails. A TLS 1.3 session the JDK resumes (from a pre-shared key)
+  signs nothing anew, so a connection resumed after closing still carries the earlier client authentication. That
+  is how TLS works; to end it, stop using the `SSLContext` as well, or make a new one for a new key.
 - **What stays off the heap.** Only the private key. The handshake and traffic secrets of a JDK TLS session are the
   JDK's, on the Java heap. For a connection whose secrets stay in native memory too, use `TlsSession`.
 - RSA keys only, for now. TLS 1.3 signs with PSS only, so a key restricted to `RS256` (a JWK whose `alg` is `RS256`)
