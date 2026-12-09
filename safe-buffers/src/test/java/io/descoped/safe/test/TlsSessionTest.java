@@ -11,7 +11,9 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLEngineResult;
+import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
+import javax.net.ssl.SSLParameters;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -30,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -40,6 +43,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TlsSessionTest {
 
     private static final String PASSWORD = "changeit";
+    /** Set (to anything) where OpenSSL 3.5 or later must be found, so that the hybrid key exchange cannot pass unrun. */
+    static final String REQUIRE_HYBRID = "SAFE_BUFFERS_REQUIRE_HYBRID_TLS";
 
     @TempDir
     static Path keys;
@@ -232,6 +237,28 @@ class TlsSessionTest {
             assertTrue(client.hasOutput());
             pair.toServer();
             assertTrue(pair.engine.isInboundDone(), "the server saw close_notify");
+        }
+    }
+
+    /**
+     * Post-quantum key exchange: OpenSSL 3.5 and later offer the hybrid group X25519MLKEM768 (X25519 with ML-KEM-768)
+     * by default, and the client takes it from OpenSSL's defaults. A server that accepts only that group proves it is
+     * offered. On an older OpenSSL the server refuses the handshake, unless {@value #REQUIRE_HYBRID} is set, as in
+     * CI's OpenSSL 3.5 job, where this fails.
+     */
+    @Test
+    void theKeyExchangeIsHybridPostQuantumWithOpenSsl35() throws IOException {
+        try (TlsContext context = TlsContext.create(trusted); TlsSession client = context.open("127.0.0.1")) {
+            Pair pair = new Pair(client, server);
+            SSLParameters parameters = pair.engine.getSSLParameters();
+            parameters.setNamedGroups(new String[]{"X25519MLKEM768"});
+            pair.engine.setSSLParameters(parameters);
+            try {
+                pair.handshake();
+            } catch (SSLException e) {
+                assertNull(System.getenv(REQUIRE_HYBRID), REQUIRE_HYBRID + " is set, but " + e.getMessage());
+                assertTrue(e.getMessage().toLowerCase(Locale.ROOT).contains("no common named group"), e.getMessage());
+            }
         }
     }
 
