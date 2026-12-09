@@ -27,6 +27,8 @@ try (SecretMemory memory = SecretMemory.create(Map.of());
 - [Security model](docs/security.md): what it protects against, where that ends, and what the tests prove.
 - [Versions, and using it in an application](docs/compatibility.md): what a version promises (semantic versioning),
   one version per application, configuration, and the locked-memory limit.
+- [Developing safe-buffers](docs/development.md): building and testing, how the tests are written, CI, and pull
+  requests.
 
 > **Status:** 0.1.0 is not released yet.
 
@@ -67,14 +69,8 @@ SNAPSHOTs are on `https://maven.descoped.io/`; the root POM's `<repositories>` s
 
 ## Working with the code
 
-```sh
-just build     # compile with -Xlint:all -Werror and run the tests
-just check     # what CI checks: build, Javadoc with doclint, the JPMS smoke test
-just linux     # the tests on Linux in Docker, where memfd_secret is in use
-just           # every recipe
-```
-
-`just` finds the JDK of `.java-version`. Changes: [CHANGELOG.md](CHANGELOG.md). Releases are made only by the owner.
+`just build` builds and tests it on JDK 25; [docs/development.md](docs/development.md) has the rest. Changes:
+[CHANGELOG.md](CHANGELOG.md). Releases are made only by the owner.
 
 ## License
 

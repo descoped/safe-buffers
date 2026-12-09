@@ -7,7 +7,9 @@ Guidance for Claude Code in this repository.
 safe-buffers: secrets in guarded native memory, never on the Java heap, and the cryptography and TLS that work on them
 through the system's OpenSSL 3. One Maven reactor, group `io.descoped.safe`, owned by Descoped. The library is
 designed for any user, never for one caller. `README.md` is the short introduction; `docs/` is the user
-documentation (`usage.md`, `security.md`). Both must stay true when behaviour changes. The release procedure is the owner's, kept privately
+documentation (`usage.md`, `security.md`, `compatibility.md`) and the contributors' (`development.md`: building,
+testing, CI, pull requests; build and project matters go there, not in the README). They must stay true when
+behaviour changes. The release procedure is the owner's, kept privately
 outside this repository, as are plans and work notes: the repository holds only what a user or contributor needs.
 
 | Module | JPMS module | Role |
