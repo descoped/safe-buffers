@@ -17,7 +17,8 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  * ({@link #feed}, {@link #drain}), and plaintext in and out of it ({@link #write}, {@link #read}). Plaintext goes
  * straight between the caller's buffer and OpenSSL, never through the Java heap: pass buffers of guarded memory.
  *
- * <p>Every buffer must be direct. Not thread-safe: one connection, one thread at a time.
+ * <p>Every buffer must be direct, and a buffer the session writes into ({@link #read}, {@link #drain}) writable.
+ * Not thread-safe, and confined: a session is used only by the thread that opened it.
  */
 @SuppressWarnings("restricted")
 public final class TlsSession implements AutoCloseable {
@@ -31,6 +32,7 @@ public final class TlsSession implements AutoCloseable {
     }
 
     private final OpenSsl ssl;
+    private final Thread owner = Thread.currentThread();
     private final Arena arena = Arena.ofConfined();
     private final MemorySegment session;
     private final MemorySegment rbio;
@@ -180,16 +182,17 @@ public final class TlsSession implements AutoCloseable {
     /**
      * Moves what is to be sent to the server into {@code dst}, as much as fits.
      *
-     * @param dst a direct buffer for ciphertext
+     * @param dst a direct, writable buffer for ciphertext
      * @return the number of bytes moved
+     * @throws IllegalArgumentException if {@code dst} is not direct, or is read-only
      */
     public int drain(ByteBuffer dst) {
         checkOpen();
+        MemorySegment to = writable(dst);
         long pending = call(() -> (long) ssl.bioCtrlPending.invokeExact(wbio));
         if (pending <= 0 || !dst.hasRemaining()) {
             return 0;
         }
-        MemorySegment to = segment(dst);
         int length = (int) Math.min(dst.remaining(), pending);
         int n = call(() -> (int) ssl.bioRead.invokeExact(wbio, to, length));
         if (n <= 0) {
@@ -222,16 +225,18 @@ public final class TlsSession implements AutoCloseable {
     /**
      * Decrypts what has been fed into {@code dst}, as much as fits.
      *
-     * @param dst a direct buffer (guarded memory) for plaintext
+     * @param dst a direct, writable buffer for plaintext, typically over a secret's segment inside
+     *            {@code SecretMemory.allocate}
      * @return the number of bytes, 0 if more data from the server is needed, or -1 once the server closed TLS
-     * @throws SSLException if the data is not valid TLS
+     * @throws SSLException             if the data is not valid TLS
+     * @throws IllegalArgumentException if {@code dst} is not direct, or is read-only
      */
     public int read(ByteBuffer dst) throws SSLException {
         checkOpen();
+        MemorySegment to = writable(dst);
         if (!dst.hasRemaining()) {
             return 0;
         }
-        MemorySegment to = segment(dst);
         long length = dst.remaining();
         ssl.clearErrors();
         int result = call(() -> (int) ssl.sslReadEx.invokeExact(session, to, length, size));
@@ -264,6 +269,7 @@ public final class TlsSession implements AutoCloseable {
 
     /** Queues a close_notify for the server, which {@link #drain} gives; failures are of no consequence. */
     public void shutdown() {
+        checkOwner();
         if (!closed) {
             ssl.clearErrors();
             call(() -> (int) ssl.sslShutdown.invokeExact(session));
@@ -274,6 +280,7 @@ public final class TlsSession implements AutoCloseable {
     /** Frees the session and its buffers. Idempotent. */
     @Override
     public void close() {
+        checkOwner();
         if (closed) {
             return;
         }
@@ -291,8 +298,16 @@ public final class TlsSession implements AutoCloseable {
     }
 
     private void checkOpen() {
+        checkOwner();
         if (closed) {
             throw new IllegalStateException("TLS session is closed");
+        }
+    }
+
+    /** OpenSSL's session is not thread-safe, and the arena is confined: every call comes from the opening thread. */
+    private void checkOwner() {
+        if (Thread.currentThread() != owner) {
+            throw new WrongThreadException("A TLS session is used only by the thread that opened it");
         }
     }
 
@@ -301,5 +316,13 @@ public final class TlsSession implements AutoCloseable {
             throw new IllegalArgumentException("TLS buffers must be direct");
         }
         return MemorySegment.ofBuffer(buffer);
+    }
+
+    /** A buffer OpenSSL writes into: direct, and writable, since a read-only one may be on read-only pages. */
+    private static MemorySegment writable(ByteBuffer buffer) {
+        if (buffer.isReadOnly()) {
+            throw new IllegalArgumentException("A TLS buffer to write into must not be read-only");
+        }
+        return segment(buffer);
     }
 }

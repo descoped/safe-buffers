@@ -42,16 +42,16 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
   keys are made at random (`RandomBytes`), derived from passwords (`Pbkdf2`, `Argon2id`), or established by TLS. The
   only public-key cryptography is the signatures (below). A key derived from a password is as hard to guess as the
   password, with or without a quantum computer.
-- **Hybrid post-quantum TLS.** `TlsSession` offers X25519MLKEM768 first on OpenSSL 3.5 or later: ML-KEM-768
+- **Hybrid post-quantum TLS.** `TlsSession` offers X25519MLKEM768 on OpenSSL 3.5 or later: ML-KEM-768
   (FIPS 203, the parameter set NIST recommends as the default) combined with X25519. A key from it stays secret as
-  long as either of the two holds. A server that supports it gets it. A test pins it: with OpenSSL 3.5, a server
-  that accepts only X25519MLKEM768 completes the handshake.
+  long as either of the two holds. A test pins it: with OpenSSL 3.5, a server that accepts only X25519MLKEM768
+  completes the handshake. Classical groups are offered as well, for servers without it, and the server chooses.
 - **256-bit keys first in TLS.** `TlsSession` offers AES-256-GCM and ChaCha20-Poly1305 before AES-128-GCM. A
   server that follows the client's order takes AES-256-GCM; one that goes by its own order may still choose
   AES-128-GCM, which every TLS 1.3 server must support. Tests check both: the client's preference, and that a server
   that takes only AES-128-GCM is still reached.
-- **The JDK's TLS too.** With `ClientKeyManager`, the key exchange is the JDK's. JDK 27, and JDK 25 in its current
-  updates (checked on 25.0.5), offer X25519MLKEM768 first by default.
+- **The JDK's TLS too.** With `ClientKeyManager`, the key exchange is the JDK's, and with its defaults it offers
+  X25519MLKEM768: a test reaches a server that takes nothing else, on the JDKs CI runs (25 and 27).
 - **Keys off the heap, whatever the algorithm.** Guarded memory and keys held in OpenSSL don't depend on the
   algorithm, and guarded memory holds a secret of any size.
 - **Algorithms by name, best first.** `key.algorithms()` lists what a key signs with, best first, and a caller picks
@@ -66,8 +66,8 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
   signed document or a long-lived token: that needs a post-quantum signature, from elsewhere.
 - **TLS on OpenSSL 3.0 to 3.4, and TLS 1.2.** The key exchange is classical (EC)DHE. Ubuntu 24.04 has OpenSSL 3.0;
   Debian 13 and current Homebrew have 3.5.
-- **TLS with a server that doesn't support X25519MLKEM768.** It gets classical (EC)DHE, since the client still
-  offers it to reach such servers.
+- **TLS with a server that doesn't support X25519MLKEM768,** or that prefers a classical group. It gets classical
+  (EC)DHE, since the client still offers it to reach such servers.
 - **The system's OpenSSL configuration** (`openssl.cnf`, a distribution's crypto policy) can change the groups TLS
   offers, and remove X25519MLKEM768.
 - **TLS authentication.** The server's and the client's certificates and handshake signatures are classical (RSA
@@ -85,8 +85,8 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
 | X25519MLKEM768 | TLS 1.3, OpenSSL 3.5 or later; the JDK's TLS | ML-KEM-768 approved, the recommended default; a hybrid with it is allowed (SP 800-56C) | no: ML-KEM-1024 |
 | ChaCha20-Poly1305 | TLS | not a NIST standard (RFC 8439) | no |
 | AES-128-GCM | TLS, last | approved, category 1 | no |
-| (EC)DHE | TLS, after the hybrid; OpenSSL before 3.5; TLS 1.2 | deprecated after 2030, disallowed after 2035 | no |
-| PS256, RS256, ES256, EdDSA | `SigningKey`; mutual TLS | deprecated after 2030, disallowed after 2035 | no: a post-quantum signature |
+| (EC)DHE | TLS, besides the hybrid; OpenSSL before 3.5; TLS 1.2 | deprecated after 2030, disallowed after 2035 | no |
+| PS256, RS256, ES256, EdDSA | `SigningKey`; mutual TLS with PS256 or RS256 (RSA keys) | deprecated after 2030, disallowed after 2035 | no: a post-quantum signature |
 
 So safe-buffers follows NIST's post-quantum guidance where it is post-quantum, and says where it is not. It does not
 meet CNSA 2.0, which only systems under the NSA's rules need. It is not a FIPS 140 validated module, and makes no
@@ -96,7 +96,8 @@ FIPS claim: it uses the system's OpenSSL, whatever that is configured with.
 
 - **Run OpenSSL 3.5 or later** wherever `TlsSession` is used, and check that the platform's OpenSSL configuration
   keeps X25519MLKEM768.
-- **Use TLS 1.3.** Only TLS 1.3 has the hybrid key exchange.
+- **Prefer servers that speak TLS 1.3.** Only TLS 1.3 has the hybrid key exchange. `TlsSession` allows TLS 1.2 as
+  well and cannot be limited to 1.3, so a server that speaks only TLS 1.2 is reached with a classical key exchange.
 - **Run a current JDK** for the JDK's own TLS, and keep its default groups.
 - **Encrypt what must stay confidential for years** with `Aes256Gcm` or `XAes256Gcm`, and don't send its key under
   classical public-key cryptography.

@@ -33,9 +33,11 @@ Not released yet. The first release.
   as the JDK's `PublicKey`.
 - `io.descoped.safe.crypto.RandomBytes`: random keys straight into guarded memory, and public random bytes for salts.
 - `io.descoped.safe.tls`: a TLS client through OpenSSL on memory buffers, so plaintext never passes through the heap.
-  On OpenSSL 3.5 or later, its key exchange is the hybrid post-quantum X25519MLKEM768 wherever the server takes it.
-  It offers 256-bit keys first (AES-256-GCM, ChaCha20-Poly1305) and AES-128-GCM last.
-- Post-quantum: the keys of `io.descoped.safe.crypto` are 256 bits only, and `docs/post-quantum.md` says what is
+  On OpenSSL 3.5 or later, it offers the hybrid post-quantum X25519MLKEM768, which a server that takes it gets,
+  unless the system's OpenSSL configuration removes it. It offers 256-bit keys first (AES-256-GCM,
+  ChaCha20-Poly1305) and AES-128-GCM last. A session is confined to the thread that opened it, and refuses a
+  read-only buffer to write into.
+- Post-quantum: the AES keys of `io.descoped.safe.crypto` are 256 bits only, and `docs/post-quantum.md` says what is
   quantum-resistant, what is hybrid, what is still classical, and against which standard.
 - `io.descoped.safe.tls.ClientKeyManager` and `SigningKeyProvider`: mutual TLS in the JDK's own TLS (`SSLSocket`,
   `SSLEngine`, `HttpClient`) with an RSA client key that stays in OpenSSL. The JDK is given a key it cannot read and

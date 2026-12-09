@@ -71,7 +71,11 @@ A secret in an error | Messages say what failed, never a value.
   gathered on the heap.
 - **Side channels** such as Spectre-class attacks are out of scope.
 - **Without `memfd_secret`,** the pages are locked, guarded and kept out of dumps, but remain in the kernel's direct
-  map. `SecretMemory.isHiddenFromKernel()` tells which, and a fallback is logged once.
+  map. `SecretMemory.isHiddenFromKernel()` tells which, and on Linux a fallback is logged once.
+- **On macOS** the pages are locked and guarded, but there is no `memfd_secret`, no exclusion from core dumps and no
+  protection against a forked child: those are Linux's.
+- **`safe.memory.lock=preferred`** uses memory that cannot be locked unlocked, so it can be swapped; that is logged
+  once.
 - **`safe.memory.guard=off`** turns all of this off. It is meant for tests.
 
 ## Against a quantum computer
@@ -80,7 +84,7 @@ In short, as [Post-quantum security](post-quantum.md) explains in full:
 
 - Encryption is quantum-resistant: AES-256 only in `io.descoped.safe.crypto`, and no RSA or Diffie-Hellman key
   transport.
-- TLS 1.3 takes the hybrid X25519MLKEM768 on OpenSSL 3.5 or later, and prefers 256-bit keys.
+- TLS 1.3 offers the hybrid X25519MLKEM768 on OpenSSL 3.5 or later, and prefers 256-bit keys.
 - The signatures are classical.
 - It follows NIST's post-quantum guidance, not CNSA 2.0, and makes no FIPS claim.
 
@@ -89,8 +93,8 @@ In short, as [Post-quantum security](post-quantum.md) explains in full:
 - **Native access** for `io.descoped.safe` (`--enable-native-access=io.descoped.safe`, or `ALL-UNNAMED` on the class
   path). Without it, guarded memory refuses to start rather than run unguarded.
 - **Linux or macOS, on x86_64 or aarch64.** Elsewhere guarded memory refuses.
-- **OpenSSL 3** for the cryptography and TLS, **OpenSSL 3.2 or later** for Argon2id, and **OpenSSL 3.5 or later**
-  for TLS's hybrid post-quantum key exchange.
+- **OpenSSL 3** for the cryptography and TLS (on macOS, Homebrew's `openssl@3`), **OpenSSL 3.2 or later** for
+  Argon2id, and **OpenSSL 3.5 or later** for TLS's hybrid post-quantum key exchange.
 - **A locked-memory limit** large enough for the secrets in use.
 - **A seccomp profile**, if any, that allows the calls guarded memory makes ([Using safe-buffers](usage.md#configuration)).
 
@@ -113,6 +117,6 @@ itself too: a canary kept on the heap is found in each encoding.
 
 What the tests prove: no copy on the Java heap, the part of memory a heap dump, the garbage collector or a heap
 inspector reaches. What they do not prove: anything about native memory outside guarded memory (OpenSSL's buffers and
-contexts and keys, Argon2id's working memory, the stack), which a heap dump does not contain. They run with the build's JDK and
-its default garbage collector, on macOS and on Linux; another JDK or collector is covered by the design (the value
-never enters the heap), not by a test.
+contexts and keys, Argon2id's working memory, the stack), which a heap dump does not contain. CI runs them on Linux,
+with the baseline JDK 25 and the newest JDK, 27, each with its default garbage collector; on macOS they run in a
+local build. Another JDK or collector is covered by the design (the value never enters the heap), not by a test.

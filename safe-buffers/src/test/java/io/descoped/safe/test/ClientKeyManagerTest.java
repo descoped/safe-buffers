@@ -131,6 +131,12 @@ class ClientKeyManagerTest {
 
     /** The JDK's TLS server, needing a client certificate; what it saw of the client, once the handshake is done. */
     private static String handshake(ClientKeyManager keys, String protocol, String... serverSchemes) throws Exception {
+        return handshake(keys, protocol, List.of(), serverSchemes);
+    }
+
+    /** {@link #handshake(ClientKeyManager, String, String...)}, with the server taking only {@code serverGroups}. */
+    private static String handshake(ClientKeyManager keys, String protocol, List<String> serverGroups,
+                                    String... serverSchemes) throws Exception {
         SSLContext serverContext = SSLContext.getInstance("TLS");
         KeyManagerFactory serverKeys = KeyManagerFactory.getInstance("PKIX");
         serverKeys.init(server, PASSWORD);
@@ -144,6 +150,9 @@ class ClientKeyManagerTest {
             parameters.setProtocols(new String[]{protocol});
             if (serverSchemes.length > 0) {
                 parameters.setSignatureSchemes(serverSchemes);
+            }
+            if (!serverGroups.isEmpty()) {
+                parameters.setNamedGroups(serverGroups.toArray(String[]::new));
             }
             listener.setSSLParameters(parameters);
             CompletableFuture<String> peer = CompletableFuture.supplyAsync(() -> {
@@ -182,6 +191,17 @@ class ClientKeyManagerTest {
     void aClientAuthenticatesWithAKeyInOpenSsl(String protocol) throws Exception {
         try (ClientKeyManager keys = keyManager()) {
             assertEquals("CN=client", handshake(keys, protocol));
+        }
+    }
+
+    /**
+     * The JDK's own key exchange, with its defaults, is hybrid post-quantum: a server that takes only X25519MLKEM768
+     * is reached, with the client authenticated by the key in OpenSSL.
+     */
+    @Test
+    void theJdksKeyExchangeIsHybridPostQuantumByDefault() throws Exception {
+        try (ClientKeyManager keys = keyManager()) {
+            assertEquals("CN=client", handshake(keys, "TLSv1.3", List.of("X25519MLKEM768")));
         }
     }
 

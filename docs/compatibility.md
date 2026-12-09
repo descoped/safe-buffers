@@ -5,10 +5,14 @@ directly or through other libraries, must take care of itself.
 
 ## What it guarantees
 
-The safety properties in the [security model](security.md) hold whatever the caller does: no public method takes or
-returns secret bytes in a heap array, a `String` or a heap buffer, except the hand-over copies a caller asks for
-(`withBytes`, `withChars`); every failure path wipes what it wrote; no secret is in a message; a decryption that fails
-leaves no plaintext. A heap segment where a secret belongs is refused, not copied.
+The safety properties in the [security model](security.md) hold whatever the caller does. A key, a password, a
+derived key and a decrypted plaintext are never taken or returned in a heap array, a `String` or a heap buffer: a
+heap segment where one belongs is refused, not copied. The exceptions are the ones a caller asks for by name: the
+hand-over copies `withBytes` and `withChars`, wiped when the callback returns; `fromBytes` and `fromChars`, which
+copy an array the caller already has into guarded memory and wipe it; and `XAes256Gcm.decryptNotSecret`, for data
+that is not secret, which verifies the tag before it writes to the heap. The plaintext to encrypt may be any
+segment, and `Sha256` takes heap segments too ([Using safe-buffers](usage.md#hashes-and-hmac-sha256)). Every failure
+path wipes what it wrote; no secret is in a message; a decryption that fails leaves no plaintext.
 
 Only modern cryptography is offered (AES-256-GCM, XAES-256-GCM, PBKDF2-HMAC-SHA256 with at least 600,000
 iterations, Argon2id, SHA-256, HMAC-SHA256, and signatures with RSA-PSS, ECDSA on P-256 and Ed25519), with minimum
@@ -20,9 +24,9 @@ the legacy PEM forms are not read, and a key a user has in one is converted once
 algorithms, modes or formats beyond that one, and no path for data a user wrote with them: a user that has such data
 deals with it in its own code.
 
-The keys of `io.descoped.safe.crypto` are 256 bits only, which keeps them strong against a quantum computer; TLS
+The AES keys of `io.descoped.safe.crypto` are 256 bits only, which keeps them strong against a quantum computer; TLS
 prefers 256-bit keys and offers AES-128-GCM last, since every TLS 1.3 server must support it. On OpenSSL 3.5 or
-later, TLS takes a hybrid post-quantum key exchange. The signatures are classical. [Post-quantum
+later, TLS offers a hybrid post-quantum key exchange. The signatures are classical. [Post-quantum
 security](post-quantum.md) says what that means, and against which standard.
 
 ## What a version promises
@@ -71,12 +75,15 @@ the same map, or separate maps to keep them apart.
 
 The locked-memory limit (`RLIMIT_MEMLOCK`, `ulimit -l`) is one per process, shared by every `SecretMemory`, whichever
 library created it. Each `SecretMemory` locks its first slab, at least one page, when it is created, and more as its
-secrets need; reading a channel needs up to 64 KiB more while it runs. Size the limit for all of them together, or,
+secrets need. Reading a channel needs more while it runs: its buffer grows by doubling and the value is then copied
+to its exact length, so for a moment it holds the secret two or three times over, and with `memfd_secret` memory a
+bounce buffer of up to 64 KiB as well. Size the limit for all of them together, or,
 accepting swap as a leak path, set `safe.memory.lock=preferred`. safe-buffers never raises or changes the limit
 itself.
 
 ## OpenSSL
 
-The cryptography and TLS use the system's OpenSSL 3, which the application's platform provides. Argon2id needs
+The cryptography and TLS use the system's OpenSSL 3, which the application's platform provides: on Linux the
+system's `libcrypto.so.3` and `libssl.so.3`, on macOS only Homebrew's `openssl@3`. Argon2id needs
 OpenSSL 3.2 or later, and TLS's hybrid post-quantum key exchange needs 3.5 or later. safe-buffers bundles no native
 library and does not choose the OpenSSL version.

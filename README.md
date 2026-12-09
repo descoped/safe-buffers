@@ -5,18 +5,18 @@ system's OpenSSL 3.
 
 A Java heap holds what it is given until the garbage collector moves or drops it, and a heap dump, a swap file or a
 core dump shows it all. safe-buffers keeps secret values outside the heap, in memory mapped with guard pages, locked
-against swapping, excluded from core dumps and forked children, and readable only inside a callback. The cryptography
-(SHA-256, HMAC-SHA256, AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id, random keys, and signatures with private keys
-that live in OpenSSL) and TLS work on that memory in place, through OpenSSL, so a key, a password or a plaintext never
-needs a heap copy. For mutual TLS in the JDK's own TLS, the client's private key can stay in OpenSSL too. A canary
-heap-dump test proves every path.
+against swapping, readable only inside a callback, and on Linux excluded from core dumps and forked children. The
+cryptography (SHA-256, HMAC-SHA256, AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id, random keys, and signatures with
+private keys that live in OpenSSL) and TLS work on that memory in place, through OpenSSL, so a key, a password or a
+plaintext never needs a heap copy. For mutual TLS in the JDK's own TLS, the client's private key can stay in OpenSSL
+too. A canary heap-dump test proves every path.
 
 ```java
 try (SecretMemory memory = SecretMemory.create(Map.of());
      FileChannel file = FileChannel.open(path);
      Secret password = memory.read(file, 4096)) {           // straight into guarded memory
     password.withChars(value -> {                          // a heap copy, wiped when the call returns
-        dataSource.setPassword(value);
+        login.authenticate(user, value);                   // an API that takes a char[] and keeps no copy
         return null;
     });
 }                                                          // wiped, unlocked, unmapped
@@ -41,9 +41,11 @@ ever does. NIST deprecates RSA and elliptic-curve cryptography after 2030 and di
 wants high-risk systems migrated by the end of 2030. safe-buffers is prepared for it in what keeps data
 confidential:
 
-- **Encryption is quantum-resistant.** AES-256 only, never AES-128, and no RSA or Diffie-Hellman key transport.
-- **TLS is hybrid post-quantum.** TLS 1.3 takes X25519 with ML-KEM-768 (FIPS 203) on OpenSSL 3.5 or later,
-  wherever the server supports it, and offers 256-bit ciphers first.
+- **Encryption is quantum-resistant.** `Aes256Gcm` and `XAes256Gcm` take 256-bit keys only, never AES-128, and
+  there is no RSA or Diffie-Hellman key transport.
+- **TLS is hybrid post-quantum.** On OpenSSL 3.5 or later, TLS 1.3 offers X25519 with ML-KEM-768 (FIPS 203), which
+  a server that supports it can take, unless the system's OpenSSL configuration removes it. It offers 256-bit ciphers
+  first.
 - **Keys stay off the heap**, whatever the algorithm.
 
 The signatures (RSA, ECDSA, Ed25519) are classical; safe-buffers offers no post-quantum signature. It follows NIST's
