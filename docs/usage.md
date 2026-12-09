@@ -32,7 +32,7 @@ and that is not in heap dumps. A `Secret` is one value in it.
 try (SecretMemory memory = SecretMemory.create(Map.of());
      Secret password = memory.fromChars(chars)) {          // copies into guarded memory, wipes chars
     password.withChars(value -> {                          // a heap copy, wiped when the call returns
-        dataSource.setPassword(value);
+        login.authenticate(user, value);                   // an API that takes a char[] and keeps no copy
         return null;
     });
 }                                                          // wiped, unlocked, unmapped
@@ -105,16 +105,21 @@ for `memfd_secret` and `getrandom`. If `memfd_secret` is blocked, guarded memory
 Everything here goes through OpenSSL's `libcrypto` and reads keys, passwords and plaintext where they are. The JDK's
 `MessageDigest`, `Mac`, `Cipher`, `PBEKeySpec` and `SecureRandom` copy keys and messages through heap arrays, which
 is why they are not used for secrets. Each operation takes `MemorySegment`s, so it can work inside a secret's
-callback; a secret input (a key, a password) and a secret output (a derived key, a decrypted plaintext) must be native
-memory, and a heap segment is refused. Any native memory will do, not only a secret's: data that is not secret can be
-decrypted into an `Arena`'s segment, which needs no locked memory, and copied to the heap once the tag has verified.
-An output that overlaps what the call reads (the key, the input, the associated data, the password or the salt) is
-refused, also in place (an output at the input's own address), so that wiping it after a failure never wipes an input. Methods that return a new `Secret` do the nesting for
-you. Only modern algorithms and parameters are offered.
+callback. For the ciphers and the key derivations, a secret input (a key, a password) and a secret output (a derived
+key, a decrypted plaintext) must be native memory, and a heap segment is refused; `Sha256` is the exception (below).
+Any native memory will do, not only a secret's: data that is not secret can be decrypted into an `Arena`'s segment,
+which needs no locked memory, and copied to the heap once the tag has verified. For the ciphers and the key
+derivations, an output that overlaps what the call reads (the key, the input, the associated data, the password or
+the salt) is refused, also in place (an output at the input's own address), so that wiping it after a failure never
+wipes an input. Methods that return a new `Secret` do the nesting for you. Only modern algorithms and parameters are
+offered.
 
 ### Hashes and HMAC: `Sha256`
 
-`Sha256` computes SHA-256 and HMAC-SHA256, writing the result into the caller's segment.
+`Sha256` computes SHA-256 and HMAC-SHA256, writing the result into the caller's segment. Unlike the other operations,
+it takes native or heap segments for the key, the message and the output, and does not check them for overlap: keep
+a secret key and a secret result in native memory, as below. A heap segment holds off the garbage collector while
+the call runs, so heap inputs should be small.
 
 ```java
 try (Secret tag = memory.allocate(Sha256.LENGTH, out -> key.withSegment(k -> {
@@ -220,7 +225,9 @@ try (Secret key = Pbkdf2.derive(memory, password, MemorySegment.ofArray(salt), P
 - **Argon2id** (RFC 9106) is memory-hard and the better choice where it is free. `Parameters(memoryKiB, passes,
   lanes)`; at least 19,456 KiB and 2 passes (OWASP's minimum), a 16-byte salt and a 16-byte key.
   `Parameters.RECOMMENDED` is RFC 9106's second recommendation: 64 MiB, 3 passes, 4 lanes. It needs **OpenSSL 3.2 or
-  later**; on OpenSSL 3.0 or 3.1 it throws a `SafeBuffersException` that says so, and everything else works.
+  later**; on OpenSSL 3.0 or 3.1 it throws a `SafeBuffersException` that says so, and everything else works. OpenSSL
+  works in `memoryKiB` of native memory of its own, wiped and freed once the key is derived; that memory is not
+  locked against swapping while the derivation runs.
 - **PBKDF2-HMAC-SHA256**: at least 600,000 iterations (OWASP's recommendation), a 16-byte salt and a 16-byte key.
 
 ### Signatures: `SigningKey`
@@ -255,23 +262,27 @@ try (SigningKey dpop = SigningKey.generate(SigningKey.Type.EC_P256)) {
   a secret.
 - **Generating**: `generate(Type.EC_P256)` or `generate(Type.ED25519)`; RSA keys are read, not generated.
 - **Signing**: `PS256` (RSASSA-PSS, SHA-256, a 32-byte salt), `RS256` (RSASSA-PKCS1-v1_5, SHA-256), `ES256` (JOSE's
-  64-byte `r || s`, not DER) and `EdDSA` (Ed25519). `key.algorithms()` lists those a key signs with, best first: pick
-  the first one the other side also takes. An RSA key lists `PS256` before `RS256`; RS256 is the older padding, for
-  peers that take nothing else. It is also TLS 1.2's `rsa_pkcs1_sha256`.
+  64-byte `r || s`, not DER) and `EDDSA` (Ed25519, JOSE's `EdDSA`). `key.algorithms()` lists those a key signs with,
+  best first: pick the first one the other side also takes; `joseName()` gives an algorithm's JOSE name. An RSA key
+  lists `PS256` before `RS256`; RS256 is the older padding, for peers that take nothing else. It is also TLS 1.2's
+  `rsa_pkcs1_sha256`.
 - **The public key** is the JDK's `PublicKey`, to verify with, to compare with a certificate's, or to write a public
   JWK from.
 
 A message on the heap is signed through a critical native call, which holds off the garbage collector while it runs:
 fine for a JWS signing input, less so for megabytes. Any number of threads may sign with one key at once. Close a key
-when it is no longer needed: OpenSSL clears and frees it.
+when it is no longer needed: OpenSSL clears and frees it. The key is in OpenSSL's ordinary memory, not in guarded
+memory: off the Java heap, but not locked against swapping nor kept out of a core dump
+([Security model](security.md)).
 
 ## TLS: `io.descoped.safe.tls`
 
 A TLS client on memory buffers, through OpenSSL's `libssl` rather than the JDK's `SSLEngine`, which copies plaintext
 through heap arrays. The caller moves ciphertext between the network and the session (`feed`, `drain`) and plaintext
 in and out of it (`write`, `read`); plaintext goes straight between the caller's buffer and OpenSSL. Every buffer
-must be direct, and a heap buffer is refused; pass plaintext buffers over guarded memory
-(`secret.withSegment(segment -> ... segment.asByteBuffer() ...)`), so it never reaches the heap.
+must be direct, and a heap buffer is refused; a buffer the session writes into (`read`, `drain`) must also be
+writable. Pass plaintext buffers over guarded memory, so it never reaches the heap: write from a secret's read-only
+segment, and read into a new secret's writable one.
 
 ```java
 try (TlsContext context = TlsContext.create(null);          // the system's trusted roots
@@ -279,15 +290,25 @@ try (TlsContext context = TlsContext.create(null);          // the system's trus
     while (session.handshake() == TlsSession.Handshake.WANT_READ) {
         // drain() what the session has to send and write it to the socket; feed() what the socket received
     }
-    // write(plaintext), drain() and send; feed() what arrives, read(plaintext) into guarded memory
+    request.withSegment(segment -> {                         // plaintext from guarded memory
+        wire.write(segment.asByteBuffer());                  // your loop: session.write, drain() and send
+        return null;
+    });
+    try (Secret response = memory.allocate(length,           // plaintext into guarded memory
+            segment -> wire.readFully(segment.asByteBuffer()))) {  // your loop: feed() what arrives, session.read
+        // ...
+    }
 }
 ```
 
+The callbacks are a `Function` and a `Consumer`, so the loops around the session turn its `SSLException` into an
+`UncheckedIOException`. One `read` gives what has arrived so far, which may be less than the buffer holds.
+
 - TLS 1.3 or 1.2, with AES-GCM or ChaCha20-Poly1305 only, 256-bit keys first and AES-128-GCM last; no
-  renegotiation, no compression.
+  renegotiation, no compression. Both versions are always allowed: TLS 1.2 cannot be turned off.
 - The key exchange uses OpenSSL's default groups, unless the system's OpenSSL configuration changes them. On
-  OpenSSL 3.5 or later, TLS 1.3 offers the hybrid post-quantum X25519MLKEM768 first, and classical (EC)DHE after it.
-  With an older OpenSSL, the key exchange is classical (EC)DHE, and TLS 1.2 takes ECDHE only
+  OpenSSL 3.5 or later, TLS 1.3 offers the hybrid post-quantum X25519MLKEM768, and classical (EC)DHE as well, for
+  servers without it. With an older OpenSSL, the key exchange is classical (EC)DHE, and TLS 1.2 takes ECDHE only
   ([Post-quantum security](post-quantum.md)).
 - The server's certificate must chain to a trusted root and match the host name (or the IP address); SNI is sent
   for host names. The trusted roots are the system's (OpenSSL's default locations), or, given a CA file, only the
@@ -295,7 +316,8 @@ try (TlsContext context = TlsContext.create(null);          // the system's trus
 - While a record is decrypted, its plaintext is in OpenSSL's own buffers: native memory, not the Java heap. OpenSSL
   clears it once it is handed over and when the session is freed (`SSL_OP_CLEANSE_PLAINTEXT`).
 
-A `TlsContext` is thread-safe; a `TlsSession` is one connection, used by one thread at a time.
+A `TlsContext` is thread-safe. A `TlsSession` is one connection, not thread-safe, and confined to the thread that
+opened it: another thread gets a `WrongThreadException`.
 
 ### Mutual TLS in the JDK's TLS: `ClientKeyManager`
 
@@ -312,9 +334,7 @@ try (Secret pem = memory.read(channel, 16_384);
      ClientKeyManager keys = ClientKeyManager.of(key, chain)) {  // closing either closes the key
     SSLContext context = SSLContext.getInstance("TLS");
     context.init(new KeyManager[]{keys}, trustManagers, null);
-    SSLParameters parameters = context.getDefaultSSLParameters();
-    parameters.setSignatureSchemes(schemes);                 // see below
-    HttpClient client = HttpClient.newBuilder().sslContext(context).sslParameters(parameters).build();
+    HttpClient client = HttpClient.newBuilder().sslContext(context).build();
     // ... connections, while the key manager is open
 }
 ```
@@ -322,10 +342,7 @@ try (Secret pem = memory.read(channel, 16_384);
 - **What it signs.** TLS 1.3's `rsa_pss_rsae_sha256` (`PS256`), and in TLS 1.2 also `rsa_pkcs1_sha256` (`RS256`).
   The server's certificate request decides which, in its own order. Any other scheme, such as `rsa_pss_rsae_sha384`,
   is refused when the JDK sets its parameters, and the JDK goes on to the next scheme the server lists. A server that
-  lists neither of the two for RSA can't be reached with such a key. On JDK 27, the client's own signature schemes
-  (`setSignatureSchemes`, as above) limit the choice as well, so such a server gets no certificate at all. The same
-  list also governs the server's signature, so keep the schemes the server's certificate needs, such as
-  `ecdsa_secp256r1_sha256`. JDK 25 ignores that list for the client's signature, and only the refusal applies.
+  lists neither of the two for RSA can't be reached with such a key.
 - **Which servers get the certificate.** Only a server whose certificate request names an issuer of a certificate
   in the chain, or names none. The chain starts with the key's own certificate. A key manager is for client
   connections only.
@@ -339,8 +356,8 @@ try (Secret pem = memory.read(channel, 16_384);
   `context.getClientSessionContext()`, or stop using the `SSLContext` and make a new one for a new key.
 - **What stays off the heap.** Only the private key. The handshake and traffic secrets of a JDK TLS session are the
   JDK's, on the Java heap. For a connection whose secrets stay in native memory too, use `TlsSession`.
-- **The key exchange** is the JDK's. JDK 27, and JDK 25 in its current updates (checked on 25.0.5), offer the hybrid
-  post-quantum X25519MLKEM768 first by default.
+- **The key exchange** is the JDK's. With the JDK's defaults it offers the hybrid post-quantum X25519MLKEM768: a test
+  reaches a server that takes nothing else, on the JDKs CI runs (25 and 27).
 - RSA keys only. TLS 1.3 signs with PSS only, so a key restricted to `RS256` (a JWK whose `alg` is `RS256`)
   works in TLS 1.2 alone.
 
@@ -371,8 +388,11 @@ try (Secret text = memory.read(channel, 64);                                // t
 
 Every failure of the memory, the OpenSSL binding, the cryptography or TLS setup is a `SafeBuffersException`
 (unchecked): no native access, an unsupported platform, memory that cannot be mapped or locked, OpenSSL 3 not found,
-or an operation OpenSSL refused. TLS failures on a connection are `javax.net.ssl.SSLException`s, a failed handshake
-an `SSLHandshakeException`. No message holds a secret value.
+or an operation OpenSSL refused. An argument the library refuses (a heap segment where native memory is needed, a
+key or a parameter of the wrong size or kind, a malformed input) is an `IllegalArgumentException`, and a closed
+object, or a nonce used twice, an `IllegalStateException`. Reading a channel can throw the channel's `IOException`.
+TLS failures on a connection are `javax.net.ssl.SSLException`s, a failed handshake an `SSLHandshakeException`. No
+message holds a secret value.
 
 ## Testing with the canary harness
 

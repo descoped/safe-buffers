@@ -88,11 +88,13 @@ Test on both platforms before a pull request: macOS (Homebrew `openssl@3`) with 
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on pushes to `main`, on pull requests against it, and by hand. A change to Markdown,
-`.claude/` or `LICENSE` alone starts no run.
+`.claude/`, `LICENSE`, `.gitignore`, `.github/renovate.json` or `.github/workflows/claude.yml` alone starts no run.
 
-- **Build** on Linux x86_64 and aarch64, on the baseline JDK with the runner's OpenSSL 3.0. It builds, tests, makes
-  the Javadoc and runs the JPMS smoke test. On x86_64 it adds coverage and the SonarCloud analysis.
-- **Build (OpenSSL 3.5)**, where Argon2id is required.
+- **Build** on Linux x86_64, and aarch64 while the repository is public, on the baseline JDK with the runner's
+  OpenSSL 3.0. It builds, tests, makes the Javadoc and runs the JPMS smoke test. On x86_64, for pushes and for pull
+  requests from this repository (not from forks), it adds coverage and the SonarCloud analysis; a failed analysis
+  does not fail the build, and SonarCloud's own check on the pull request reports the result.
+- **Build (OpenSSL 3.5)**, where Argon2id and the hybrid post-quantum TLS key exchange are required.
 - **Build (JDK 27)**: the tests on the newest JDK, which users run. Its JDK is bumped when a JDK is released, always
   to a GA release, never to an early-access one, together with `newest_jdk` in the `justfile`.
 - **Publish SNAPSHOTs**, after all of them pass, on `main` only: `X.Y.Z-SNAPSHOT` to `https://maven.descoped.io/`.

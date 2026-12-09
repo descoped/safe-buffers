@@ -18,11 +18,11 @@ import static io.descoped.safe.internal.OpenSsl.call;
  * received is never on the Java heap: the JDK's {@code SSLEngine} copies plaintext through heap arrays.
  *
  * <ul>
- *     <li>TLS 1.3 or 1.2, with AES-GCM or ChaCha20-Poly1305 only, 256-bit keys first and AES-128-GCM last; no
- *     renegotiation, no compression. The key exchange
+ *     <li>TLS 1.3 or 1.2, both always allowed, with AES-GCM or ChaCha20-Poly1305 only, 256-bit keys first and
+ *     AES-128-GCM last; no renegotiation, no compression. The key exchange
  *     uses OpenSSL's default groups, unless the system's OpenSSL configuration changes them: on OpenSSL 3.5 or later
- *     TLS 1.3 offers the hybrid post-quantum X25519MLKEM768 first, then classical (EC)DHE; with an older OpenSSL,
- *     classical (EC)DHE. TLS 1.2 takes ECDHE only.
+ *     TLS 1.3 offers the hybrid post-quantum X25519MLKEM768, and classical (EC)DHE for servers without it; with an
+ *     older OpenSSL, classical (EC)DHE. TLS 1.2 takes ECDHE only.
  *     OpenSSL clears decrypted data from its buffers once it is handed over ({@code SSL_OP_CLEANSE_PLAINTEXT}).</li>
  *     <li>The server's certificate must chain to a trusted root: the system's (OpenSSL's default locations) or, if a
  *     CA file is given, only the certificates in that PEM file. Its name must match the host, or its IP address the

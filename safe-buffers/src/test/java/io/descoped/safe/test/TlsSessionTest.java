@@ -381,6 +381,33 @@ class TlsSessionTest {
         }
     }
 
+    /** A session is confined to the thread that opened it; another thread is refused, even one at a time. */
+    @Test
+    void aSessionIsUsedOnlyByTheThreadThatOpenedIt() throws Exception {
+        try (TlsContext context = TlsContext.create(trusted); TlsSession client = context.open("127.0.0.1")) {
+            ByteBuffer out = ByteBuffer.allocateDirect(10);
+            ByteBuffer one = direct(new byte[]{1});
+            Thread other = Thread.ofPlatform().unstarted(() -> {
+                assertThrows(WrongThreadException.class, client::handshake);
+                assertThrows(WrongThreadException.class, client::hasOutput);
+                assertThrows(WrongThreadException.class, client::hasBuffered);
+                assertThrows(WrongThreadException.class, () -> client.drain(out));
+                assertThrows(WrongThreadException.class, () -> client.feed(one));
+                assertThrows(WrongThreadException.class, () -> client.write(one));
+                assertThrows(WrongThreadException.class, () -> client.read(out));
+                assertThrows(WrongThreadException.class, client::shutdown);
+                assertThrows(WrongThreadException.class, client::close);
+            });
+            Throwable[] failure = new Throwable[1];
+            other.setUncaughtExceptionHandler((thread, e) -> failure[0] = e);
+            other.start();
+            other.join();
+            assertNull(failure[0]);
+            assertEquals(TlsSession.Handshake.WANT_READ, client.handshake(), "still usable by its own thread");
+            assertTrue(client.hasOutput(), "the client hello");
+        }
+    }
+
     @Test
     void misuseIsReported() {
         Path absent = keys.resolve("missing.pem");
@@ -391,6 +418,9 @@ class TlsSessionTest {
         TlsSession session = context.open("127.0.0.1");
         ByteBuffer heap = ByteBuffer.allocate(10);
         assertThrows(IllegalArgumentException.class, () -> session.read(heap));
+        ByteBuffer readOnly = ByteBuffer.allocateDirect(10).asReadOnlyBuffer();
+        assertThrows(IllegalArgumentException.class, () -> session.read(readOnly));
+        assertThrows(IllegalArgumentException.class, () -> session.drain(readOnly));
         assertEquals(0, session.drain(ByteBuffer.allocateDirect(10)), "nothing to send before the handshake");
         session.close();
         session.close();
