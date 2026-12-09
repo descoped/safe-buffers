@@ -24,14 +24,30 @@ try (SecretMemory memory = SecretMemory.create(Map.of());
 
 - [Using safe-buffers](docs/usage.md): guarded memory, its configuration, the cryptography, TLS, errors, and testing
   your own code with the canary harness.
-- [Security model](docs/security.md): what it protects against, where that ends, what holds against a quantum
-  computer, and what the tests prove.
+- [Security model](docs/security.md): what it protects against, where that ends, and what the tests prove.
+- [Post-quantum security](docs/post-quantum.md): why it matters now, what is quantum-resistant, what is not, and
+  against which standard.
 - [Versions, and using it in an application](docs/compatibility.md): what a version promises (semantic versioning),
   one version per application, configuration, and the locked-memory limit.
 - [Developing safe-buffers](docs/development.md): building and testing, how the tests are written, CI, and pull
   requests.
 
 > **Status:** 0.1.0 is not released yet.
+
+## Post-quantum
+
+Data recorded today can be decrypted once a large enough quantum computer exists. NIST deprecates RSA and
+elliptic-curve cryptography after 2030 and disallows them after 2035, and the EU wants high-risk systems migrated
+by the end of 2030. safe-buffers is ready for that where it matters most, in what keeps data confidential:
+
+- **Encryption is quantum-resistant.** AES-256 only, never AES-128, and no RSA or Diffie-Hellman key transport.
+- **TLS is hybrid post-quantum.** TLS 1.3 takes X25519 with ML-KEM-768 (FIPS 203) on OpenSSL 3.5 or later,
+  wherever the server supports it, and offers 256-bit ciphers first.
+- **Keys stay off the heap**, whatever the algorithm.
+
+The signatures (RSA, ECDSA, Ed25519) are classical; safe-buffers offers no post-quantum signature. It follows NIST's
+post-quantum guidance, not the NSA's CNSA 2.0, and makes no FIPS claim. [Post-quantum security](docs/post-quantum.md)
+has the details and the sources.
 
 ## Requirements
 
