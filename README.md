@@ -45,10 +45,9 @@ by the end of 2030. safe-buffers is ready for that where it matters most, in wha
   wherever the server supports it, and offers 256-bit ciphers first.
 - **Keys stay off the heap**, whatever the algorithm.
 
-The signatures (RSA, ECDSA, Ed25519) are classical; safe-buffers offers no post-quantum signature. It follows
-NIST's post-quantum guidance,
-not the NSA's CNSA 2.0, and makes no FIPS claim. [Post-quantum security](docs/post-quantum.md) has the details and
-the sources.
+The signatures (RSA, ECDSA, Ed25519) are classical; safe-buffers offers no post-quantum signature. It follows NIST's
+post-quantum guidance, not the NSA's CNSA 2.0, and makes no FIPS claim. [Post-quantum security](docs/post-quantum.md)
+has the details and the sources.
 
 ## Requirements
 

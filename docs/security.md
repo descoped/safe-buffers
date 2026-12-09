@@ -77,6 +77,7 @@ A secret in an error | Messages say what failed, never a value.
 ## Against a quantum computer
 
 In short, as [Post-quantum security](post-quantum.md) explains in full:
+
 - Encryption is quantum-resistant: AES-256 only in `io.descoped.safe.crypto`, and no RSA or Diffie-Hellman key
   transport.
 - TLS 1.3 takes the hybrid X25519MLKEM768 on OpenSSL 3.5 or later, and prefers 256-bit keys.

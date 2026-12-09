@@ -20,7 +20,7 @@ today rather than then:
   - **NIST** (IR 8547, final October 2026) deprecates quantum-vulnerable public-key cryptography (RSA, ECDSA, EdDSA,
     Diffie-Hellman) after 2030 and disallows it after 2035. US federal high value assets and high impact systems must
     use post-quantum key establishment by the end of 2030, and post-quantum signatures by the end of 2031
-    (OMB M-26-15).
+    (OMB M-26-15, as NIST IR 8547 states it).
   - **The EU's coordinated roadmap** (June 2025) asks Member States for national plans by the end of 2026, high-risk
     use cases migrated by the end of 2030, and medium-risk ones by the end of 2035. After those dates,
     quantum-vulnerable public-key mechanisms are not to be used on their own. It recommends standardised, tested
@@ -43,14 +43,16 @@ the servers and applications a library like this one runs in.
   key was not sent under classical public-key cryptography.
 - **No quantum-vulnerable key transport.** `io.descoped.safe.crypto` has no RSA encryption and no Diffie-Hellman:
   keys are made at random (`RandomBytes`), derived from passwords (`Pbkdf2`, `Argon2id`), or established by TLS. The
-  only public-key cryptography is the signatures (below).
+  only public-key cryptography is the signatures (below). A key derived from a password is as hard to guess as the
+  password, with or without a quantum computer.
 - **Hybrid post-quantum TLS.** `TlsSession` offers X25519MLKEM768 first on OpenSSL 3.5 or later: ML-KEM-768
   (FIPS 203, the parameter set NIST recommends as the default) combined with X25519. A key from it stays secret as
   long as either of the two holds. A server that supports it gets it. A test pins it: with OpenSSL 3.5, a server
   that accepts only X25519MLKEM768 completes the handshake.
-- **256-bit keys first in TLS.** `TlsSession` offers AES-256-GCM and ChaCha20-Poly1305 before AES-128-GCM. Tests
-  check that a server that follows the client's order takes AES-256-GCM, and that a server that takes only
-  AES-128-GCM is still reached.
+- **256-bit keys first in TLS.** `TlsSession` offers AES-256-GCM and ChaCha20-Poly1305 before AES-128-GCM. A
+  server that follows the client's order takes AES-256-GCM; one that goes by its own order may still choose
+  AES-128-GCM, which every TLS 1.3 server must support. Tests check both: the client's preference, and that a server
+  that takes only AES-128-GCM is still reached.
 - **The JDK's TLS too.** With `ClientKeyManager`, the key exchange is the JDK's. JDK 27, and JDK 25 in its current
   updates (checked on 25.0.5), offer X25519MLKEM768 first by default.
 - **Keys off the heap, whatever the algorithm.** Guarded memory and keys held in OpenSSL don't depend on the
