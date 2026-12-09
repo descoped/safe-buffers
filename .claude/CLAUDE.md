@@ -90,7 +90,7 @@ just soak [calls]                # native memory stays flat over many decryption
 just coverage [module]           # JaCoCo per module in <module>/target/site/jacoco, a summary of one
 just smoke                       # JPMS smoke test: module path and class path, with and without native access; jdeps
 just linux [modules] [tests]     # the tests on Linux in Docker, where memfd_secret is in use
-just linux-newest [modules] [tests]  # the same on the newest JDK, as the job newest-jdk
+just linux-newest [modules] [tests]  # the same on the newest JDK, the JDK of job newest-jdk
 just checks|wait|review|sonar <pr>  # a pull request's checks, waiting for them, the Claude review, SonarCloud
 just ci-log <run>                # the failing lines of a CI run
 just release-prepare <v> <next>  # release, only on the owner's word: tag v<v>, push (step 1)

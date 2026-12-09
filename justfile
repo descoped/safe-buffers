@@ -71,7 +71,7 @@ smoke: _jdk
 # Tests on Linux in Docker, where memfd_secret is in use, with the pinned Maven. Usage: just linux [modules] [tests]
 linux modules="safe-buffers,safe-buffers-test-support" tests="": (_docker `cat .java-version` modules tests)
 
-# The same on the newest JDK, as CI's job newest-jdk. Usage: just linux-newest [modules] [tests]
+# The same in Docker on the newest JDK, the JDK of CI's job newest-jdk. Usage: just linux-newest [modules] [tests]
 linux-newest modules="safe-buffers,safe-buffers-test-support" tests="": (_docker newest_jdk modules tests)
 
 _docker jdk modules tests:

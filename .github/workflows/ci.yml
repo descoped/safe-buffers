@@ -115,7 +115,8 @@ jobs:
 
   # The tests again on the newest JDK, which users run: the class files stay Java 25 (release),
   # but the JDK's TLS (JSSE), which ClientKeyManager and SigningKeyProvider work with, and the FFM runtime are the
-  # newer JDK's. Bump the version when a newer JDK is released.
+  # newer JDK's. Bump the version when a newer JDK is released (GA, never early access), and newest_jdk in the justfile
+  # with it.
   newest-jdk:
     name: Build (JDK 27)
     runs-on: ubuntu-latest
