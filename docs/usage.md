@@ -19,8 +19,8 @@ Only `io.descoped.safe` makes restricted calls, so no other module needs the fla
   the `libssl3` package, which minimal and distroless images may lack); `brew install openssl@3` on macOS, where only
   Homebrew's locations (`/opt/homebrew/opt/openssl@3/lib`, `/usr/local/opt/openssl@3/lib`) are searched. It is
   loaded on first use; guarded memory alone does not need it. Argon2id needs OpenSSL 3.2 or later (Ubuntu 24.04 has
-  3.0; Debian 13 and current Homebrew have 3.5), and TLS's hybrid post-quantum key exchange needs 3.5 or later: an
-  application that needs them says so at startup, with `Capability.require` (below).
+  3.0; Debian 13 and current Homebrew have 3.5), and ML-DSA signatures and TLS's hybrid post-quantum key exchange
+  need 3.5 or later: an application that needs them says so at startup, with `Capability.require` (below).
 
 An application module `requires io.descoped.safe`. The library has no runtime dependency.
 
