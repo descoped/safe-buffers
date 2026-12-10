@@ -1,0 +1,206 @@
+package io.descoped.safe.crypto;
+
+import io.descoped.safe.SafeBuffersException;
+import io.descoped.safe.internal.OpenSsl;
+import org.jspecify.annotations.Nullable;
+
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.spec.AlgorithmParameterSpec;
+import java.security.spec.MGF1ParameterSpec;
+import java.security.spec.PSSParameterSpec;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+
+/**
+ * The self-tests of {@link Capability}: each runs the operations it proves through the library's own code, on known
+ * answers from their standards. None of the values here is anyone's secret; they are published test vectors. A wrong
+ * answer is a {@link SafeBuffersException}, as is any failure of the operation itself.
+ */
+final class SelfTests {
+
+    private static final HexFormat HEX = HexFormat.of();
+
+    /** The GCM specification's test case 16 (McGrew and Viega; also in NIST's validation suite): AES-256 with AAD. */
+    private static final String GCM_KEY = "feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308";
+    private static final String GCM_NONCE = "cafebabefacedbaddecaf888";
+    private static final String GCM_AAD = "feedfacedeadbeeffeedfacedeadbeefabaddad2";
+    private static final String GCM_PLAINTEXT = "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a72"
+            + "1c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39";
+    private static final String GCM_SEALED = "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa"
+            + "8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662" + "76fc6ece0f4e1768cddf8853bb2d551b";
+    /** C2SP's second XAES-256-GCM vector (https://c2sp.org/XAES-256-GCM): the top bit of L set. */
+    private static final String XAES_SEALED = "986ec1832593df5443a179437fd083bf3fdb41abd740a21f71eb769d";
+    /** RFC 7914, section 11: PBKDF2-HMAC-SHA256 of "passwd" with "salt", 1 iteration, 64 bytes. */
+    private static final String PBKDF2_KEY = "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"
+            + "49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783";
+    /**
+     * Argon2id of "password" with "somesaltsomesalt", 3 passes, 32 KiB, 4 lanes, 32 bytes: from the reference
+     * implementation (phc-winner-argon2's {@code argon2} command), which RFC 9106 specifies.
+     */
+    private static final String ARGON2ID_KEY = "f25048ec48311a804ea9edd74e08c30765aa0f8d47c2a5b5a6097243cdf2e5ce";
+    /** RFC 9500's test key testRSA2048 (section 2.1), as PKCS#8. Published for tests: nobody's key. */
+    private static final String RSA_PKCS8 = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCw+egZQ6eumJKq3hfKfED4dE/t"
+            + "L4FI5sjqont9ABVI+1GSqyi1bFBgsRjM0THllIdMbKmJtWwnKW8J+5OgNN8y6Xxv8JmM/Y5vQt2lis0fqXmG8UTz0VTWdlAXXmhUs6lS"
+            + "ADvAaIe4RVrCsZ97L3ZQTryY7JRVcbB4khUN3Gp0yg+801SXzoFTTa+UGIRLE66jH51aa5VXu99hnv1OiH8tQrjdi8mH6uG/icq4XuIe"
+            + "NWMF32wHqIOOPvQcWV3M5D2vxJEj702Ku6k9OQXkAo17qRSEonWW4HtLbtmS8He1JNPc/n3dVUm+fM6NoDXPoLP7j55G9zKyqGtGAWXA"
+            + "j1MTAgMBAAECggEAQRiLIM/b28LPH/51LcuqcjkGNS4mFdSdzoBZf88KBUA77wD6BlGC9y3s+1lvSwzo/1lwuvB6iaUZ7MgWsvT/rFBp"
+            + "rxsGv+979rzXnk6ByMWjp9kTDcPPutrl9tKI+a7j9v+S+uD4GvWXvslq6fq5QCzV/kH3Bb69tHu3NtP+bFpR4OIHMql7XkbBy9sm10hU"
+            + "xrZgSu1GNzX/kHYEZVfK+Um/RIiVwgQyweCcAU6nVmBDTxoPO+KUurxdUw5qECE/U7YDdfyEp1c/KvEhVYT1tL2m1Oj54Xp42X53uG2k"
+            + "oYRkdTGKehClYQFO/6I6gexW6eQQne+Ms/eXIj99jQ1DUQKBgQDdEFcCOC8jKzaB9TeR4iYXx79OmsuB7Uja9taZXaPqtkKDmv8BLS6m"
+            + "KLkK8nn9Pm98k82A8HLwH/JEOz7o8k7UaaeWE6Qb0kAg+S/REFm9HQ8wG1unqdNjfKjWXBqYFUF9jqtzSwtPOixmHZoagvOsc0xAUwZp"
+            + "q45HMEWljmVTnQKBgQDM8eW7kMjpeB6nW+vxC8JS4R6wI6AmDxiHVSpWhj9KZCHoxgC/Uj1ssbCtvdZb/uSoigN+PRpBXlu5VkjaWgyi"
+            + "a1T0pjlIUiw9X4m5SnLv/5UTTVlAzkV1jzCJgJCJVliO71dbPkvEw2jP6BPunCUsKwLg35HxqgGTjThoXWC6bwKBgAntVOrtmPhMVXtK"
+            + "hr9PV4ST3Lxr6R2hiTcEBKkIcnb0zlHYoQDthX3CsGSUdPPxXNJMVNsocRDlblywCGgvkWiqgfMUWLdDHswcRJBv2ofKiUcQw3HpB2wd"
+            + "SfuuUSdpNPKteHeJ9C0PoLTJOYVdQhIJb3AoCk6ufIon2cjQdy5lAoGBAIy2hXp71UZfgAR+m4e8ACcxhAWB4GJhOQEqW1BfCjOEfre4"
+            + "wyiZSa1IbztLPVOatdp2MCHLyCwbojSlZo3tCAG4WfND8c6TBOb6orACytm3jN5c3CwftBccQkIWcKarD1DMShlOs20ckek1ugG5Wdhy"
+            + "i55kQms/w6dQbetSOainAoGACoHYphgxSoA69hwGcR8sObJm/0FNU0dtHaUqQxiq/kuW8NoHFV+KUTTauI7inoFoB2/NeMp5GsY0Qqgc"
+            + "0Gk5J9gI4zXo2MvyEhkHUJpXdZtPmhj6OnszN3nt3npFk4T4REra7P/slf1VKwz8tsf2kmJt3h7yaKQNL2e1yKo4f/c=";
+    /** RFC 8032, section 7.1, TEST 2: the secret key in PKCS#8 (RFC 8410), the message 0x72, and its signature. */
+    private static final String ED25519_PKCS8 = "302e020100300506032b657004220420"
+            + "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb";
+    private static final String ED25519_SIGNATURE = "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
+            + "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00";
+
+    private SelfTests() {
+    }
+
+    /** Both generators give bytes. Nothing to compare them with: a failure is the generator's error. */
+    static void random() {
+        try (Arena arena = Arena.ofConfined()) {
+            RandomBytes.fillPrivate(arena.allocate(32));
+            RandomBytes.fill(arena.allocate(32));
+        }
+    }
+
+    /** FIPS 180-2's "abc", and RFC 4231's test case 2. */
+    static void sha256() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(Sha256.LENGTH);
+            Sha256.digest(ascii("abc"), out);
+            expect("SHA-256", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", out);
+            Sha256.hmac(arena.allocateFrom(JAVA_BYTE, "Jefe".getBytes(StandardCharsets.US_ASCII)),
+                    ascii("what do ya want for nothing?"), out);
+            expect("HMAC-SHA256", "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843", out);
+        }
+    }
+
+    /** The GCM specification's test case 16, a round trip with a nonce of the library's, and C2SP's XAES vector. */
+    static void aes256Gcm() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment key = arena.allocateFrom(JAVA_BYTE, HEX.parseHex(GCM_KEY));
+            MemorySegment plaintext = arena.allocate(GCM_PLAINTEXT.length() / 2);
+            Aes256Gcm.decrypt(key, hex(GCM_NONCE), List.of(hex(GCM_AAD)), hex(GCM_SEALED), plaintext);
+            expect("AES-256-GCM", GCM_PLAINTEXT, plaintext);
+            Aes256Gcm.Nonce nonce = Aes256Gcm.nonce();
+            MemorySegment sealed = arena.allocate(plaintext.byteSize() + Aes256Gcm.TAG_LENGTH);
+            Aes256Gcm.encrypt(key, nonce, List.of(), plaintext, sealed);
+            MemorySegment opened = arena.allocate(plaintext.byteSize());
+            Aes256Gcm.decrypt(key, MemorySegment.ofArray(nonce.bytes()), List.of(), sealed, opened);
+            expect("AES-256-GCM", GCM_PLAINTEXT, opened);
+            MemorySegment xaesKey = arena.allocate(XAes256Gcm.KEY_LENGTH).fill((byte) 3);
+            MemorySegment xaesPlaintext = arena.allocate(XAES_SEALED.length() / 2 - XAes256Gcm.TAG_LENGTH);
+            XAes256Gcm.decrypt(xaesKey, ascii("ABCDEFGHIJKLMNOPQRSTUVWX"), List.of(ascii("c2sp.org/XAES-256-GCM")),
+                    hex(XAES_SEALED), xaesPlaintext);
+            expect("XAES-256-GCM", HEX.formatHex("XAES-256-GCM".getBytes(StandardCharsets.US_ASCII)), xaesPlaintext);
+        }
+    }
+
+    /** RFC 7914's PBKDF2-HMAC-SHA256 vector, through the derivation {@link Pbkdf2} uses (whose minimum is 600,000). */
+    static void pbkdf2() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(PBKDF2_KEY.length() / 2);
+            PasswordKdf.derive(PasswordKdf.Kdf.PBKDF2, arena.allocateFrom(JAVA_BYTE,
+                            "passwd".getBytes(StandardCharsets.US_ASCII)), ascii("salt"), Map.of(), Map.of("iter", 1L),
+                    Map.of("digest", "SHA256"), out);
+            expect("PBKDF2", PBKDF2_KEY, out);
+        }
+    }
+
+    /** The reference implementation's answer at a small cost, through the derivation {@link Argon2id} uses. */
+    static void argon2id() {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ARGON2ID_KEY.length() / 2);
+            PasswordKdf.derive(PasswordKdf.Kdf.ARGON2ID, arena.allocateFrom(JAVA_BYTE,
+                            "password".getBytes(StandardCharsets.US_ASCII)), ascii("somesaltsomesalt"),
+                    Map.of("iter", 3, "lanes", 4, "memcost", 32, "early_clean", 1), Map.of(), Map.of(), out);
+            expect("Argon2id", ARGON2ID_KEY, out);
+        }
+    }
+
+    /** RFC 9500's key read as PKCS#8; PS256 and RS256 signatures the JDK verifies. */
+    static void rsa() {
+        try (Arena arena = Arena.ofConfined();
+             SigningKey key = SigningKey.load(OpenSsl.get(), arena.allocateFrom(JAVA_BYTE,
+                     Base64.getDecoder().decode(RSA_PKCS8)), null, null, null)) {
+            byte[] message = "safe-buffers".getBytes(StandardCharsets.US_ASCII);
+            verify("PS256", "RSASSA-PSS", new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1),
+                    key, message, key.sign(SignatureAlgorithm.PS256, MemorySegment.ofArray(message)));
+            verify("RS256", "SHA256withRSA", null, key, message,
+                    key.sign(SignatureAlgorithm.RS256, MemorySegment.ofArray(message)));
+        }
+    }
+
+    /** A generated key, and an ES256 signature the JDK verifies. */
+    static void ecP256() {
+        try (SigningKey key = SigningKey.generate(SigningKey.Type.EC_P256)) {
+            byte[] message = "safe-buffers".getBytes(StandardCharsets.US_ASCII);
+            verify("ES256", "SHA256withECDSAinP1363Format", null, key, message,
+                    key.sign(SignatureAlgorithm.ES256, MemorySegment.ofArray(message)));
+        }
+    }
+
+    /** RFC 8032's TEST 2, read as PKCS#8: Ed25519 is deterministic, so the signature is the RFC's. */
+    static void ed25519() {
+        try (Arena arena = Arena.ofConfined();
+             SigningKey key = SigningKey.load(OpenSsl.get(), arena.allocateFrom(JAVA_BYTE,
+                     HEX.parseHex(ED25519_PKCS8)), null, null, null)) {
+            byte[] signature = key.sign(SignatureAlgorithm.EDDSA, hex("72"));
+            expect("Ed25519", ED25519_SIGNATURE, MemorySegment.ofArray(signature));
+        }
+    }
+
+    private static void verify(String what, String algorithm, @Nullable AlgorithmParameterSpec parameters,
+                               SigningKey key, byte[] message, byte[] signature) {
+        PublicKey publicKey = key.publicKey();
+        try {
+            Signature verifier = Signature.getInstance(algorithm);
+            if (parameters != null) {
+                verifier.setParameter(parameters);
+            }
+            verifier.initVerify(publicKey);
+            verifier.update(message);
+            if (!verifier.verify(signature)) {
+                throw wrong(what);
+            }
+        } catch (GeneralSecurityException e) {
+            throw new SafeBuffersException(what + "'s signature cannot be checked with the JDK's " + algorithm, e);
+        }
+    }
+
+    private static void expect(String what, String expected, MemorySegment actual) {
+        if (!expected.equals(HEX.formatHex(actual.toArray(JAVA_BYTE)))) {
+            throw wrong(what);
+        }
+    }
+
+    private static SafeBuffersException wrong(String what) {
+        return new SafeBuffersException(what + " gives a wrong answer to its known-answer test");
+    }
+
+    private static MemorySegment hex(String hex) {
+        return MemorySegment.ofArray(HEX.parseHex(hex));
+    }
+
+    private static MemorySegment ascii(String text) {
+        return MemorySegment.ofArray(text.getBytes(StandardCharsets.US_ASCII));
+    }
+}

@@ -3,7 +3,6 @@ package io.descoped.safe.crypto;
 import io.descoped.safe.SafeBuffersException;
 import io.descoped.safe.Secret;
 import io.descoped.safe.SecretMemory;
-import io.descoped.safe.internal.OpenSsl;
 
 import java.lang.foreign.MemorySegment;
 import java.util.Map;
@@ -11,8 +10,8 @@ import java.util.Objects;
 
 /**
  * Argon2id (RFC 9106), memory-hard password-based key derivation through the system's OpenSSL, from a password in
- * native memory into native memory. Needs OpenSSL 3.2 or later; on an older OpenSSL 3 it throws a
- * {@link SafeBuffersException} that says so, and the rest of the library works as before.
+ * native memory into native memory. Needs {@link Capability#ARGON2ID} (OpenSSL 3.2 or later); where it is not
+ * available it throws a {@link SafeBuffersException} that says why, and the rest of the library works as before.
  *
  * <p>OpenSSL works in memory of its own: {@link Parameters#memoryKiB()} of native memory, never the Java heap, which
  * it wipes and frees as soon as the key is derived. That memory is not locked against swapping while the derivation
@@ -30,8 +29,6 @@ public final class Argon2id {
     public static final int MIN_SALT_LENGTH = 16;
     /** The shortest key it derives, in bytes. */
     public static final int MIN_KEY_LENGTH = 16;
-
-    private static final long OPENSSL_3_2 = 0x30200000L;
 
     private Argon2id() {
     }
@@ -85,16 +82,12 @@ public final class Argon2id {
      * @throws IllegalArgumentException if the password is empty or on the heap, the salt is too short, or
      *                                  {@code out} is on the heap, too short, read-only, or overlaps the password
      *                                  or the salt
-     * @throws SafeBuffersException     if OpenSSL 3.2 or later is not found, or it fails
+     * @throws SafeBuffersException     if {@link Capability#ARGON2ID} is not available, or OpenSSL fails
      */
     public static void derive(MemorySegment password, MemorySegment salt, Parameters parameters, MemorySegment out) {
         PasswordKdf.check(password, salt, MIN_SALT_LENGTH, out, MIN_KEY_LENGTH);
         Objects.requireNonNull(parameters, "parameters");
-        long version = OpenSsl.get().version;
-        if (Long.compareUnsigned(version, OPENSSL_3_2) < 0) {
-            throw new SafeBuffersException("Argon2id needs OpenSSL 3.2 or later; this is OpenSSL "
-                    + (version >>> 28 & 0xF) + "." + (version >>> 20 & 0xFF) + "." + (version >>> 4 & 0xFF));
-        }
+        Capability.ARGON2ID.check();
         PasswordKdf.derive(PasswordKdf.Kdf.ARGON2ID, password, salt, Map.of(
                 "iter", parameters.passes(),
                 "lanes", parameters.lanes(),
@@ -113,7 +106,7 @@ public final class Argon2id {
      *                   {@link Aes256Gcm#KEY_LENGTH}
      * @return the key, to close when it is no longer needed
      * @throws IllegalArgumentException as {@link #derive(MemorySegment, MemorySegment, Parameters, MemorySegment)}
-     * @throws SafeBuffersException     if OpenSSL 3.2 or later is not found, or it fails
+     * @throws SafeBuffersException     if {@link Capability#ARGON2ID} is not available, or OpenSSL fails
      */
     public static Secret derive(SecretMemory memory, Secret password, MemorySegment salt, Parameters parameters,
                                 int length) {

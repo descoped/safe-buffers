@@ -42,10 +42,12 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
   keys are made at random (`RandomBytes`), derived from passwords (`Pbkdf2`, `Argon2id`), or established by TLS. The
   only public-key cryptography is the signatures (below). A key derived from a password is as hard to guess as the
   password, with or without a quantum computer.
-- **Hybrid post-quantum TLS.** `TlsSession` offers X25519MLKEM768 on OpenSSL 3.5 or later: ML-KEM-768
-  (FIPS 203, the parameter set NIST recommends as the default) combined with X25519. A key from it stays secret as
-  long as either of the two holds. A test pins it: with OpenSSL 3.5, a server that accepts only X25519MLKEM768
-  completes the handshake. Classical groups are offered as well, for servers without it, and the server chooses.
+- **Hybrid post-quantum TLS.** `TlsSession` offers X25519MLKEM768 where `Capability.HYBRID_TLS` is available
+  (OpenSSL 3.5 or later): ML-KEM-768 (FIPS 203, the parameter set NIST recommends as the default) combined with
+  X25519. A key from it stays secret as long as either of the two holds. The capability is proved at startup: the
+  library's TLS settings must be accepted with the group, and an X25519MLKEM768 key must encapsulate and decapsulate
+  the same secret. A test pins it: where the capability is available, a server that accepts only X25519MLKEM768
+  completes the handshake, and CI runs it with OpenSSL 3.5. Classical groups are offered as well, for servers without it, and the server chooses.
   The library sets the groups itself, so a system's OpenSSL configuration (`openssl.cnf`, a distribution's crypto
   policy) does not remove it. `TlsContext.Version.TLS_1_3` refuses servers that speak only TLS 1.2, which has no
   hybrid key exchange.
@@ -97,7 +99,9 @@ FIPS claim: it uses the system's OpenSSL, whatever that is configured with.
 
 ## What an application does
 
-- **Run OpenSSL 3.5 or later** wherever `TlsSession` is used.
+- **Run OpenSSL 3.5 or later** wherever `TlsSession` is used, and require it at startup:
+  `Capability.require(Capability.HYBRID_TLS)` fails there on a platform without the hybrid key exchange, rather than
+  let every connection fall back to a classical one.
 - **Use TLS 1.3 only where every server speaks it**: `TlsContext.create(caFile, TlsContext.Version.TLS_1_3)`. Only
   TLS 1.3 has the hybrid key exchange; the default context also reaches servers that speak only TLS 1.2, with a
   classical key exchange.

@@ -41,7 +41,7 @@ public final class Pbkdf2 {
      * @throws IllegalArgumentException if the password is empty or on the heap, the salt is too short, there are too
      *                                  few iterations, or {@code out} is on the heap, too short, read-only, or
      *                                  overlaps the password or the salt
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
+     * @throws SafeBuffersException     if {@link Capability#PBKDF2} is not available, or OpenSSL fails
      */
     public static void derive(MemorySegment password, MemorySegment salt, int iterations, MemorySegment out) {
         PasswordKdf.check(password, salt, MIN_SALT_LENGTH, out, MIN_KEY_LENGTH);
@@ -49,6 +49,7 @@ public final class Pbkdf2 {
             throw new IllegalArgumentException("PBKDF2 needs at least " + MIN_ITERATIONS + " iterations, not "
                     + iterations);
         }
+        Capability.PBKDF2.check();
         PasswordKdf.derive(PasswordKdf.Kdf.PBKDF2, password, salt, Map.of(), Map.of("iter", (long) iterations),
                 Map.of("digest", "SHA256"), out);
     }
@@ -64,7 +65,7 @@ public final class Pbkdf2 {
      *                   {@link Aes256Gcm#KEY_LENGTH}
      * @return the key, to close when it is no longer needed
      * @throws IllegalArgumentException as {@link #derive(MemorySegment, MemorySegment, int, MemorySegment)}
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
+     * @throws SafeBuffersException     if {@link Capability#PBKDF2} is not available, or OpenSSL fails
      */
     public static Secret derive(SecretMemory memory, Secret password, MemorySegment salt, int iterations,
                                 int length) {

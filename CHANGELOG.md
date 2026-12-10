@@ -8,6 +8,27 @@
 All notable changes. All modules share one version, which follows semantic versioning: a breaking change is listed
 under "Breaking" in its release, with what to do ([versions](https://github.com/descoped/safe-buffers-project/blob/main/docs/compatibility.md)).
 
+## 0.1.1
+
+### Added
+
+- `io.descoped.safe.crypto.Capability`: what the platform's OpenSSL can do, proved once per process by self-tests on
+  known answers through the library's own code, not assumed from OpenSSL's version. An application requires what it
+  needs at startup, `Capability.require(Capability.AES_256_GCM, Capability.HYBRID_TLS)`, and fails there, with the
+  reason, on a platform without it, instead of at its first request. The library still works with OpenSSL 3.0 and
+  later; Argon2id (`ARGON2ID`) needs 3.2 or later, and TLS's hybrid post-quantum key exchange (`HYBRID_TLS`) 3.5 or
+  later. The result is logged once, at INFO, and a capability that fails although the OpenSSL version should have it
+  as a WARNING ([Using safe-buffers](https://github.com/descoped/safe-buffers-project/blob/main/docs/usage.md#what-the-platforms-openssl-can-do-capability)).
+
+### Changed
+
+- Every operation checks its capability before it starts, and refuses with the same reason as `require`: an OpenSSL
+  that is new enough but lacks an algorithm (for example, one whose configuration loads no provider with it) is
+  refused at once, not partway through. Nothing falls back to a weaker algorithm. Argon2id's refusal on OpenSSL 3.0
+  and 3.1 is the same message as before.
+- On Linux, when no OpenSSL 3 is found, the message says that OpenSSL 4 (`libssl.so.4`) is not supported by this
+  version.
+
 ## 0.1.0
 
 The first release.

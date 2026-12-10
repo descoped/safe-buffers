@@ -12,7 +12,9 @@
  *     EdDSA;</li>
  *     <li>{@link io.descoped.safe.crypto.Pbkdf2} and {@link io.descoped.safe.crypto.Argon2id}: keys from
  *     passwords;</li>
- *     <li>{@link io.descoped.safe.crypto.RandomBytes}: random keys straight into guarded memory, and salts.</li>
+ *     <li>{@link io.descoped.safe.crypto.RandomBytes}: random keys straight into guarded memory, and salts;</li>
+ *     <li>{@link io.descoped.safe.crypto.Capability}: what the platform's OpenSSL can do, here and for TLS, proved by
+ *     self-tests, for an application to require at startup.</li>
  * </ul>
  *
  * <p>Only modern algorithms and parameters are offered. A failed decryption is an

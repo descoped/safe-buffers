@@ -55,7 +55,9 @@ has the details and the sources.
 - Java 25 or later.
 - Linux or macOS, on x86_64 or aarch64.
 - OpenSSL 3 (`libcrypto`, `libssl`) for the cryptography and TLS: the system's on Linux, Homebrew's `openssl@3` on
-  macOS. Argon2id needs OpenSSL 3.2 or later, and TLS's hybrid post-quantum key exchange needs 3.5 or later.
+  macOS. Argon2id needs OpenSSL 3.2 or later, and TLS's hybrid post-quantum key exchange needs 3.5 or later. What
+  the platform's OpenSSL can do is proved by self-tests, and an application requires what it needs at startup
+  (`Capability.require`).
 - Native access for the module: `--enable-native-access=io.descoped.safe` (on the class path,
   `--enable-native-access=ALL-UNNAMED`).
 

@@ -4,6 +4,7 @@ import io.descoped.safe.SafeBuffersException;
 import io.descoped.safe.Secret;
 import io.descoped.safe.SecretMemory;
 import io.descoped.safe.crypto.Argon2id;
+import io.descoped.safe.crypto.Capability;
 import io.descoped.safe.crypto.Pbkdf2;
 import io.descoped.safe.crypto.RandomBytes;
 import org.junit.jupiter.api.AfterEach;
@@ -26,17 +27,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * {@link Pbkdf2} against the JDK, and {@link Argon2id} against known answers from the reference implementation
- * (phc-winner-argon2's {@code argon2} command). Argon2id needs OpenSSL 3.2: on an older OpenSSL these tests check
- * that it refuses clearly, unless {@value #REQUIRE_ARGON2} is set, as in CI's OpenSSL 3.5 job, where they fail.
+ * (phc-winner-argon2's {@code argon2} command). Argon2id needs {@link Capability#ARGON2ID} (OpenSSL 3.2 or later):
+ * where it is not available, these tests check that it refuses clearly. Which of the two a CI job sees is fixed by
+ * {@link CapabilityTest}.
  */
 class PasswordKdfTest {
-
-    /** Set (to anything) where OpenSSL 3.2 or later must be found, so that the Argon2id tests cannot pass by default. */
-    static final String REQUIRE_ARGON2 = "SAFE_BUFFERS_REQUIRE_ARGON2";
 
     private static final HexFormat HEX = HexFormat.of();
 
@@ -143,20 +141,21 @@ class PasswordKdfTest {
         }
     }
 
-    /** Argon2id with OpenSSL 3.2 or later; otherwise asserts the refusal, or fails where it is required. */
+    /** Whether {@link Capability#ARGON2ID} is available; where it is not, asserts that Argon2id refuses, saying why. */
     private boolean argon2Available() {
-        try (Secret password = password("probe");
-             var _ = Argon2id.derive(memory, password, heap(new byte[16]),
-                     new Argon2id.Parameters(Argon2id.Parameters.MIN_MEMORY_KIB, 2, 1), 16)) {
+        if (Capability.ARGON2ID.isAvailable()) {
             return true;
-        } catch (SafeBuffersException e) {
-            assertTrue(e.getMessage().startsWith("Argon2id needs OpenSSL 3.2 or later; this is OpenSSL 3."),
-                    e.getMessage());
-            if (System.getenv(REQUIRE_ARGON2) != null) {
-                fail(REQUIRE_ARGON2 + " is set, but " + e.getMessage());
-            }
-            return false;
         }
+        String why = assertThrows(SafeBuffersException.class, () -> Capability.require(Capability.ARGON2ID))
+                .getMessage();
+        assertTrue(why.startsWith("Argon2id "), why);
+        try (Secret password = password("probe")) {
+            SafeBuffersException refused = assertThrows(SafeBuffersException.class, () -> Argon2id.derive(memory,
+                    password, heap(new byte[16]), new Argon2id.Parameters(Argon2id.Parameters.MIN_MEMORY_KIB, 2, 1),
+                    16));
+            assertEquals(why, refused.getMessage());
+        }
+        return false;
     }
 
     /** Known answers from the reference implementation: {@code printf <password> | argon2 <salt> -id -t -k -p -l -r}. */

@@ -52,7 +52,7 @@ public final class XAes256Gcm {
      * A new random nonce, for one {@link #encrypt}.
      *
      * @return the nonce
-     * @throws SafeBuffersException if OpenSSL 3 is not found, or its generator fails
+     * @throws SafeBuffersException if {@link Capability#RANDOM} is not available, or the generator fails
      */
     public static Nonce nonce() {
         byte[] value = new byte[NONCE_LENGTH];
@@ -75,7 +75,7 @@ public final class XAes256Gcm {
      * @throws IllegalArgumentException if the key is not {@value #KEY_LENGTH} bytes of native memory, or {@code out}
      *                                  is too short, read-only, or overlaps the key, the plaintext or the associated
      *                                  data
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
+     * @throws SafeBuffersException     if {@link Capability#AES_256_GCM} is not available, or OpenSSL fails
      */
     public static void encrypt(MemorySegment key, Nonce nonce, List<MemorySegment> associatedData,
                                MemorySegment plaintext, MemorySegment out) {
@@ -114,7 +114,7 @@ public final class XAes256Gcm {
      *                                  {@value #NONCE_LENGTH} bytes, the ciphertext is shorter than the tag, or
      *                                  {@code out} is on the heap, too short, read-only, or overlaps the key, the
      *                                  ciphertext or the associated data
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
+     * @throws SafeBuffersException     if {@link Capability#AES_256_GCM} is not available, or OpenSSL fails
      */
     public static void decrypt(MemorySegment key, MemorySegment nonce, List<MemorySegment> associatedData,
                                MemorySegment ciphertext, MemorySegment out) {
@@ -159,7 +159,7 @@ public final class XAes256Gcm {
      *                                  {@value #NONCE_LENGTH} bytes, the ciphertext is shorter than the tag, or
      *                                  {@code out} is too short, read-only, or overlaps the key, the ciphertext or the
      *                                  associated data
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
+     * @throws SafeBuffersException     if {@link Capability#AES_256_GCM} is not available, or OpenSSL fails
      */
     public static void decryptNotSecret(MemorySegment key, MemorySegment nonce, List<MemorySegment> associatedData,
                                         MemorySegment ciphertext, MemorySegment out) {
@@ -198,7 +198,7 @@ public final class XAes256Gcm {
      * @throws AuthenticationException  if the tag does not verify
      * @throws IllegalArgumentException as {@link #decrypt(MemorySegment, MemorySegment, List, MemorySegment,
      *                                  MemorySegment)}
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
+     * @throws SafeBuffersException     if {@link Capability#AES_256_GCM} is not available, or OpenSSL fails
      */
     public static Secret decrypt(SecretMemory memory, Secret key, MemorySegment nonce,
                                  List<MemorySegment> associatedData, MemorySegment ciphertext) {
@@ -236,6 +236,7 @@ public final class XAes256Gcm {
      * M1 = 00 01 58 00 || N[0:12] and M2 = 00 02 58 00 || N[0:12]; and AES-256-GCM's nonce N[12:24].
      */
     private static void derive(MemorySegment key, MemorySegment nonce, MemorySegment scratch) {
+        Capability.AES_256_GCM.check();
         OpenSsl ssl = OpenSsl.get();
         ssl.clearErrors();
         MemorySegment ctx = call(() -> (MemorySegment) ssl.cipherCtxNew.invokeExact());

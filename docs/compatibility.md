@@ -26,8 +26,8 @@ algorithms, modes or formats beyond that one, and no path for data a user wrote 
 deals with it in its own code.
 
 The AES keys of `io.descoped.safe.crypto` are 256 bits only, which keeps them strong against a quantum computer; TLS
-prefers 256-bit keys and offers AES-128-GCM last, since every TLS 1.3 server must support it. On OpenSSL 3.5 or
-later, TLS offers a hybrid post-quantum key exchange. The signatures are classical. [Post-quantum
+prefers 256-bit keys and offers AES-128-GCM last, since every TLS 1.3 server must support it. Where the platform's
+OpenSSL has it (`Capability.HYBRID_TLS`, OpenSSL 3.5 or later), TLS offers a hybrid post-quantum key exchange. The signatures are classical. [Post-quantum
 security](post-quantum.md) says what that means, and against which standard.
 
 ## What a version promises
@@ -85,8 +85,12 @@ itself.
 ## OpenSSL
 
 The cryptography and TLS use the system's OpenSSL 3, which the application's platform provides: on Linux the
-system's `libcrypto.so.3` and `libssl.so.3`, on macOS only Homebrew's `openssl@3`. Argon2id needs
-OpenSSL 3.2 or later, and TLS's hybrid post-quantum key exchange needs 3.5 or later. safe-buffers bundles no native
-library and does not choose the OpenSSL version. It does set TLS's versions, ciphers and groups and a minimum
+system's `libcrypto.so.3` and `libssl.so.3`, on macOS only Homebrew's `openssl@3`. safe-buffers bundles no native
+library and does not choose the OpenSSL version: it works with OpenSSL 3.0 and later, and the application decides
+what more it needs. Argon2id needs OpenSSL 3.2 or later, and TLS's hybrid post-quantum key exchange needs 3.5 or
+later. What a platform's OpenSSL can do is proved at startup by self-tests, not assumed from its version, and an
+application that needs a capability requires it then, so that a platform without it fails at once, with the reason
+([`Capability`](usage.md#what-the-platforms-openssl-can-do-capability)). No operation falls back to a weaker
+algorithm: without its capability, it is refused. It does set TLS's versions, ciphers and groups and a minimum
 security level itself, so a system's OpenSSL configuration does not change them, except to raise the security level
 ([Using safe-buffers](usage.md#tls-iodescopedsafetls)).
