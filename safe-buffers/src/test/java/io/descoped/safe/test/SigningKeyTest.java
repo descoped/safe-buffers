@@ -528,27 +528,34 @@ class SigningKeyTest {
         assertEquals("The JWK has no qi", jwkRefusal(json(without(rsaMembers(), "qi"), "")));
         assertEquals("The JWK's d is 32 bytes, not 31",
                 jwkRefusal(json(with(good, "d", B64URL.encodeToString(new byte[31])), "")));
-        // A P-384 JWK's values are 48 bytes: a P-256 key named P-384 is refused, and so is a curve not read
-        assertEquals("The JWK's d is 48 bytes, not 32", jwkRefusal(json(with(good, "crv", "P-384"), "")));
+        KeyPairGenerator e = KeyPairGenerator.getInstance("EC");
+        e.initialize(new ECGenParameterSpec("secp256r1"));
+        Map<String, String> other = ecMembers(e.generateKeyPair());
+        assertEquals("The key's private and public halves do not belong together",
+                jwkRefusal(json(with(good, "d", other.get("d")), "")));
+        Map<String, String> otherEd = ed25519Members(KeyPairGenerator.getInstance("Ed25519").generateKeyPair());
+        assertEquals("The JWK's x is not the public key of its d",
+                jwkRefusal(json(with(ed25519Members(ed25519), "x", otherEd.get("x")), "")));
+    }
+
+    /**
+     * A P-384 JWK's values are 48 bytes (RFC 7518): a P-256 key named P-384 is refused, as is a short value, a curve
+     * that is not read, and halves that do not belong together.
+     */
+    @Test
+    void p384JwksAreRefusedWhenMalformed() throws GeneralSecurityException {
+        assertEquals("The JWK's d is 48 bytes, not 32", jwkRefusal(json(with(ecMembers(ec), "crv", "P-384"), "")));
         Map<String, String> p384 = ecMembers(ec384);
         assertEquals("The JWK's x is 48 bytes, not 47",
                 jwkRefusal(json(with(p384, "x", B64URL.encodeToString(new byte[47])), "")));
         assertEquals("An EC JWK is read on P-256 or P-384 only", jwkRefusal(json(with(p384, "crv", "Ed25519"), "")));
         assertEquals("The JWK's crv is not one of [P-256, P-384, Ed25519]",
                 jwkRefusal(json(with(p384, "crv", "P-521"), "")));
-        KeyPairGenerator e = KeyPairGenerator.getInstance("EC");
-        e.initialize(new ECGenParameterSpec("secp256r1"));
-        Map<String, String> other = ecMembers(e.generateKeyPair());
-        assertEquals("The key's private and public halves do not belong together",
-                jwkRefusal(json(with(good, "d", other.get("d")), "")));
         KeyPairGenerator e384 = KeyPairGenerator.getInstance("EC");
         e384.initialize(new ECGenParameterSpec("secp384r1"));
-        Map<String, String> other384 = ecMembers(e384.generateKeyPair());
+        Map<String, String> other = ecMembers(e384.generateKeyPair());
         assertEquals("The key's private and public halves do not belong together",
-                jwkRefusal(json(with(p384, "d", other384.get("d")), "")));
-        Map<String, String> otherEd = ed25519Members(KeyPairGenerator.getInstance("Ed25519").generateKeyPair());
-        assertEquals("The JWK's x is not the public key of its d",
-                jwkRefusal(json(with(ed25519Members(ed25519), "x", otherEd.get("x")), "")));
+                jwkRefusal(json(with(p384, "d", other.get("d")), "")));
     }
 
     /** A JWK that names two kinds of key is a mistake, not one of them. */
