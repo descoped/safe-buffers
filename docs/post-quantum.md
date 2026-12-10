@@ -43,11 +43,12 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
   only public-key cryptography is the signatures (below). A key derived from a password is as hard to guess as the
   password, with or without a quantum computer.
 - **Hybrid post-quantum TLS.** `TlsSession` offers two hybrids, each where its capability is available (OpenSSL
-  3.5 or later), both defined by the IETF's draft for TLS 1.3:
+  3.5 or later), both defined for TLS 1.3 by RFC 10024, a Proposed Standard:
   - X25519MLKEM768 (`Capability.HYBRID_TLS`): ML-KEM-768 (FIPS 203, the parameter set NIST recommends as the
     default) combined with X25519.
   - SecP384r1MLKEM1024 (`Capability.HYBRID_TLS_ML_KEM_1024`): ML-KEM-1024 (FIPS 203, security category 5) combined
-    with ECDH on P-384, which the draft intends for high-security environments that need FIPS-approved mechanisms.
+    with ECDH on P-384, which RFC 10024 intends for high-security environments that require FIPS-approved mechanisms
+    with an increased security margin.
 
   A key from either stays secret as long as either of its two halves holds. Each capability is proved at startup:
   the library's TLS settings must be accepted with the group, and a key of the group must encapsulate and
@@ -117,7 +118,8 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
 
 So safe-buffers follows NIST's post-quantum guidance where it is post-quantum, and says where it is not. It does not
 meet CNSA 2.0, which only systems under the NSA's rules need. It is not a FIPS 140 validated module, and makes no
-FIPS claim: it uses the system's OpenSSL, whatever that is configured with.
+FIPS claim: it uses the system's OpenSSL, whatever that is configured with. How it behaves with OpenSSL's FIPS
+provider is in [Compatibility](compatibility.md#with-openssls-fips-provider).
 
 ## What an application does
 
@@ -153,9 +155,9 @@ made them.
   <https://arxiv.org/abs/quant-ph/9605043>
 - NIST FIPS 203, *Module-Lattice-Based Key-Encapsulation Mechanism Standard*, August 2024 (security categories:
   sections 5 and 8; key and ciphertext sizes: Table 3): <https://doi.org/10.6028/NIST.FIPS.203>
-- K. Kwiatkowski, P. Kampanakis, B. E. Westerbaan, D. Stebila, *Post-quantum hybrid ECDHE-MLKEM Key Agreement for
-  TLSv1.3*, IETF Internet-Draft draft-ietf-tls-ecdhe-mlkem-05, May 2026 (X25519MLKEM768 and SecP384r1MLKEM1024, their
-  key shares and codepoints): <https://datatracker.ietf.org/doc/draft-ietf-tls-ecdhe-mlkem/>
+- RFC 10024, K. Kwiatkowski, P. Kampanakis, B. E. Westerbaan, D. Stebila, *Post-Quantum Traditional (PQ/T) Hybrid
+  Key Agreement Mechanisms for TLS 1.3*, Proposed Standard, August 2026 (X25519MLKEM768 and SecP384r1MLKEM1024: their
+  key shares, section 4.1; their codepoints, section 7): <https://www.rfc-editor.org/rfc/rfc10024>
 - NIST FIPS 204, *Module-Lattice-Based Digital Signature Standard*, August 2024 (security categories: Table 1;
   sizes: Table 2; hedged signing: section 3.4): <https://doi.org/10.6028/NIST.FIPS.204>
 - RFC 9881, *Internet X.509 Public Key Infrastructure -- Algorithm Identifiers for the Module-Lattice-Based Digital

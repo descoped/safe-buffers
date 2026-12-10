@@ -159,6 +159,53 @@ jobs:
       - name: Build and test
         run: ./mvnw --batch-mode --no-transfer-progress verify
 
+  # The tests with OpenSSL's FIPS provider as its only provider, as `just linux-fips` runs them: the provider of the
+  # image's OpenSSL 3.5, built from OpenSSL's source (src/it/fips/provider.sh) and cached. Every capability but
+  # Argon2id, which the provider lacks, is expected, and TlsInteropTest expects the client not to offer X25519, X448
+  # or ChaCha20-Poly1305. A provider built from source is not a validated module: this shows behaviour, not FIPS 140.
+  fips:
+    name: Build (OpenSSL FIPS)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    container:
+      image: maven:3-eclipse-temurin-25-resolute
+    env:
+      SAFE_BUFFERS_EXPECT_CAPABILITIES: RANDOM,SHA_256,AES_256_GCM,PBKDF2,RSA,EC_P256,EC_P384,ED25519,TLS,ML_DSA,HYBRID_TLS,HYBRID_TLS_ML_KEM_1024
+      SAFE_BUFFERS_FIPS: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The wrapper needs unzip: without it, it downloads the .tar.gz and checks it against the .zip's checksum.
+      - name: unzip, and the OpenSSL in use
+        id: openssl
+        run: |
+          apt-get update -qq && apt-get install -y -qq unzip > /dev/null
+          openssl version
+          echo "version=$(openssl version -v | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-resolute-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-resolute-
+
+      # The provider is rebuilt when the image's OpenSSL or the script changes.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: /opt/fips
+          key: fips-${{ runner.os }}-${{ steps.openssl.outputs.version }}-${{ hashFiles('src/it/fips/provider.sh') }}
+
+      - name: The FIPS provider
+        run: src/it/fips/provider.sh /opt/fips
+
+      - name: Build and test
+        env:
+          OPENSSL_CONF: /opt/fips/openssl.cnf
+          OPENSSL_MODULES: /opt/fips
+        run: ./mvnw --batch-mode --no-transfer-progress verify
+
   # SNAPSHOTs to Descoped's AWS CodeArtifact repository, read publicly at https://maven.descoped.io/, for development
   # across repositories: X.Y.Z-SNAPSHOT from main only, on a push to main or a run by hand on main (after a release,
   # whose commits start no CI). Never from another branch, never on a pull request. The role is taken through GitHub's
@@ -167,7 +214,7 @@ jobs:
   # version still be built on main (a run by hand), the job skips the deploy and takes no credentials.
   snapshot:
     name: Publish SNAPSHOTs
-    needs: [build, openssl, newest-jdk]
+    needs: [build, openssl, newest-jdk, fips]
     if: >-
       github.ref == 'refs/heads/main'
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')

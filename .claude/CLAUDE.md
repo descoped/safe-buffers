@@ -101,6 +101,7 @@ just coverage [module]           # JaCoCo per module in <module>/target/site/jac
 just smoke                       # JPMS smoke test: module path and class path, with and without native access; jdeps
 just linux [modules] [tests]     # the tests on Linux in Docker, where memfd_secret is in use
 just linux-newest [modules] [tests]  # the same on the newest JDK, the JDK of job newest-jdk
+just linux-fips [modules] [tests]  # the same with OpenSSL 3.5's FIPS provider as its only provider, as job fips
 just checks|wait|review|sonar <pr>  # a pull request's checks, waiting for them, the Claude review, SonarCloud
 just ci-log <run>                # the failing lines of a CI run
 just release-prepare <v> <next>  # release, only on the owner's word: tag v<v>, push (step 1)

@@ -41,6 +41,7 @@ just repeat <module> <pattern> [n]  # a test n times in a row, one result per ru
 just linux [modules] [tests]     # the tests on Linux in Docker (Ubuntu 26.04, OpenSSL 3.5), where memfd_secret is in use
 just linux-openssl30 [modules] [tests]  # the same on OpenSSL 3.0 (Ubuntu 24.04), the library's floor
 just linux-newest [modules] [tests]  # the same on the newest JDK
+just linux-fips [modules] [tests]  # the same with OpenSSL 3.5's FIPS provider as its only provider
 just soak [calls]                # native memory stays flat over many decryptions, half failing (not in the build)
 just coverage [module]           # JaCoCo per module in <module>/target/site/jacoco, a summary of one
 just smoke                       # the JPMS smoke test: module path and class path, with and without native access; jdeps
@@ -104,6 +105,10 @@ decides the OpenSSL, and every job names the capabilities its OpenSSL must have 
 - **Build (JDK 27)**: the tests on the newest JDK, which users run, in Ubuntu 26.04 with OpenSSL 3.5. Its JDK is
   bumped when a JDK is released, always to a GA release, never to an early-access one, together with `newest_jdk` in
   the `justfile`.
+- **Build (OpenSSL FIPS)**: the tests in Ubuntu 26.04 with OpenSSL 3.5's FIPS provider as its only provider, built
+  from OpenSSL's source for the image's OpenSSL by `src/it/fips/provider.sh` (checked against the SHA-256 OpenSSL
+  publishes) and cached. Every capability but Argon2id is expected, and `SAFE_BUFFERS_FIPS=true` tells
+  `TlsInteropTest` that the client offers no X25519, X448 or ChaCha20-Poly1305. `just linux-fips` runs the same.
 - **Publish SNAPSHOTs**, after all of them pass, on `main` only: `X.Y.Z-SNAPSHOT` to `https://maven.descoped.io/`.
   Other branches and pull requests publish nothing.
 

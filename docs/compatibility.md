@@ -96,3 +96,13 @@ with the reason ([`Capability`](usage.md#what-the-platforms-openssl-can-do-capab
 a weaker algorithm: without its capability, it is refused. It does set TLS's versions, ciphers and groups and a minimum
 security level itself, so a system's OpenSSL configuration does not change them, except to raise the security level
 ([Using safe-buffers](usage.md#tls-iodescopedsafetls)).
+
+### With OpenSSL's FIPS provider
+
+Where OpenSSL 3.5's FIPS provider is its only provider for algorithms (an `openssl.cnf` that activates it and sets
+`default_properties = fips=yes`), every capability is available except `ARGON2ID`: the FIPS provider has no Argon2id,
+so Argon2id is refused and PBKDF2 remains. TLS offers only what the provider has: no X25519 or X448 key exchange and
+no ChaCha20-Poly1305, so a server that takes only one of those is refused. The NIST curves, AES-GCM and both hybrids,
+X25519MLKEM768 and SecP384r1MLKEM1024, remain. CI runs every test this way, with the provider built from OpenSSL's
+source for the system's OpenSSL. That shows how the library behaves. It is not a FIPS 140 validation, which belongs
+to the module a platform ships, and safe-buffers makes no FIPS claim.
