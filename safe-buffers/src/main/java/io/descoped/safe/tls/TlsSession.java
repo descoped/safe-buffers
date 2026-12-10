@@ -2,6 +2,7 @@ package io.descoped.safe.tls;
 
 import io.descoped.safe.SafeBuffersException;
 import io.descoped.safe.internal.OpenSsl;
+import io.descoped.safe.internal.TlsSettings;
 
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
@@ -47,11 +48,14 @@ public final class TlsSession implements AutoCloseable {
     private final MemorySegment rbio;
     private final MemorySegment wbio;
     private final MemorySegment size;
+    /** {@link TlsContext.KeyExchange#REQUIRE_HYBRID}: the handshake must have negotiated the hybrid. */
+    private final boolean hybridOnly;
     private final Free free;
     private final Cleaner.Cleanable cleanable;
 
-    TlsSession(OpenSsl ssl, MemorySegment ctx, String host) {
+    TlsSession(OpenSsl ssl, MemorySegment ctx, String host, boolean hybridOnly) {
         this.ssl = ssl;
+        this.hybridOnly = hybridOnly;
         this.size = arena.allocate(JAVA_LONG);
         ssl.clearErrors();
         session = call(() -> (MemorySegment) ssl.sslNew.invokeExact(ctx));
@@ -131,10 +135,12 @@ public final class TlsSession implements AutoCloseable {
 
     /**
      * Advances the handshake as far as the data fed so far allows. When it is done, the server's certificate has
-     * been verified against the trusted roots and the host.
+     * been verified against the trusted roots and the host, and in a context that requires the hybrid key exchange
+     * ({@link TlsContext.KeyExchange#REQUIRE_HYBRID}), the hybrid was negotiated.
      *
      * @return {@link Handshake#DONE}, or {@link Handshake#WANT_READ} for more data from the server
-     * @throws SSLHandshakeException if the handshake fails, the certificate among the reasons
+     * @throws SSLHandshakeException if the handshake fails, the certificate or a server without the hybrid among the
+     *                               reasons
      */
     public Handshake handshake() throws SSLHandshakeException {
         checkOpen();
@@ -153,7 +159,9 @@ public final class TlsSession implements AutoCloseable {
             if (verify != OpenSsl.X509_V_OK) {
                 throw new SSLHandshakeException("The server's certificate is not accepted: " + verifyError(verify));
             }
-            throw new SSLHandshakeException("The TLS handshake failed: " + ssl.errors());
+            throw new SSLHandshakeException("The TLS handshake failed: " + ssl.errors() + (hybridOnly
+                    ? "; this context takes only the hybrid key exchange " + TlsSettings.HYBRID
+                    + ", so a server that does not take it is refused" : ""));
         } finally {
             Reference.reachabilityFence(this);
         }
@@ -168,6 +176,13 @@ public final class TlsSession implements AutoCloseable {
         long verify = call(() -> (long) ssl.sslGetVerifyResult.invokeExact(session));
         if (verify != OpenSsl.X509_V_OK) {
             throw new SSLHandshakeException("The server's certificate is not accepted: " + verifyError(verify));
+        }
+        if (hybridOnly) {
+            String group = TlsSettings.negotiatedGroup(ssl, session);
+            if (!TlsSettings.HYBRID.equals(group)) {
+                throw new SSLHandshakeException("The key exchange is " + group + ", not the hybrid "
+                        + TlsSettings.HYBRID + " this context requires");
+            }
         }
     }
 

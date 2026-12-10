@@ -347,6 +347,11 @@ The callbacks are a `Function` and a `Consumer`, so the loops around the session
 - The key exchange is ECDHE: X25519, P-256, X448, P-521 and P-384. Where `Capability.HYBRID_TLS` is available
   (OpenSSL 3.5 or later), TLS 1.3 also offers the hybrid post-quantum X25519MLKEM768, in OpenSSL's own order
   ([Post-quantum security](post-quantum.md)); an application that must have it requires it at startup.
+  A server without it then gets a classical group. A context that must never fall back takes the hybrid alone:
+  `TlsContext.create(caFile, TlsContext.Version.TLS_1_3, TlsContext.KeyExchange.REQUIRE_HYBRID)`. Without
+  `HYBRID_TLS`, creating it throws `SafeBuffersException`; a server that does not take the hybrid fails the handshake
+  (`SSLHandshakeException`, which says so); and the session checks, once the handshake is done, that the hybrid is
+  the group negotiated. With `Version.TLS_1_2`, which has no hybrid, it is an `IllegalArgumentException`.
   Finite-field DHE is not offered: every TLS 1.3 server must support P-256, and in this library's tests some TLS 1.3
   handshakes over it with the JDK's server failed (up to 8 in 1,000), while none over an elliptic curve did.
 - **The same on every platform.** The library sets the versions, the ciphers and the groups, and an OpenSSL

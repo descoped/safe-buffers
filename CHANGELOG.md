@@ -19,6 +19,10 @@ under "Breaking" in its release, with what to do ([versions](https://github.com/
   later; Argon2id (`ARGON2ID`) needs 3.2 or later, and TLS's hybrid post-quantum key exchange (`HYBRID_TLS`) 3.5 or
   later. The result is logged once, at INFO, and a capability that fails although the OpenSSL version should have it
   as a WARNING ([Using safe-buffers](https://github.com/descoped/safe-buffers-project/blob/main/docs/usage.md#what-the-platforms-openssl-can-do-capability)).
+- `TlsContext.KeyExchange.REQUIRE_HYBRID`, with `TlsContext.create(caFile, Version.TLS_1_3, keyExchange)`: a
+  context that takes only the hybrid post-quantum X25519MLKEM768, so that no connection's keys rest on classical
+  cryptography alone. A server without it is refused at the handshake, with a message that says so; a platform
+  without `HYBRID_TLS`, when the context is created. The default, `PREFER_HYBRID`, is what every context did before.
 
 ### Changed
 

@@ -32,7 +32,10 @@ public final class TlsSettings {
     private static final String DEFAULT_GROUPS = "DEFAULT:-ffdhe2048:-ffdhe3072:-ffdhe4096:-ffdhe6144:-ffdhe8192";
     /** Where {@link #DEFAULT_GROUPS} is refused: OpenSSL 3.0's default elliptic curves, in their default order. */
     private static final String CURVES = "X25519:P-256:X448:P-521:P-384";
-    private static final String HYBRID = "X25519MLKEM768";
+    /** The hybrid post-quantum group. */
+    public static final String HYBRID = "X25519MLKEM768";
+    /** {@link #HYBRID}'s codepoint in IANA's TLS Supported Groups registry (draft-ietf-tls-ecdhe-mlkem). */
+    private static final int HYBRID_CODEPOINT = 0x11EC;
 
     private TlsSettings() {
     }
@@ -42,7 +45,9 @@ public final class TlsSettings {
         /** OpenSSL's own defaults (OpenSSL 3.5 and later), with the hybrid wherever a provider has it. */
         OPENSSL_DEFAULT,
         /** The elliptic curves of {@link #CURVES} that the loaded providers have, in that order: no hybrid. */
-        CURVES
+        CURVES,
+        /** The hybrid {@link #HYBRID} alone: a server without it is refused. */
+        HYBRID_ONLY
     }
 
     /**
@@ -64,6 +69,8 @@ public final class TlsSettings {
             check(ssl, call(() -> (int) ssl.ctxSetCipherList.invokeExact(ctx, ciphers)) == 1, "the TLS 1.2 ciphers");
             if (groups == Groups.OPENSSL_DEFAULT) {
                 check(ssl, setGroups(ssl, ctx, arena, DEFAULT_GROUPS), "OpenSSL's default key exchange groups");
+            } else if (groups == Groups.HYBRID_ONLY) {
+                check(ssl, setGroups(ssl, ctx, arena, HYBRID), "the key exchange group " + HYBRID);
             } else if (!setGroups(ssl, ctx, arena, CURVES)) {
                 // One curve the loaded providers lack fails the whole list: keep those they have, in the same order.
                 String available = Arrays.stream(CURVES.split(":"))
@@ -105,8 +112,9 @@ public final class TlsSettings {
 
     /**
      * Proves that a context can offer the hybrid X25519MLKEM768 ({@link Groups#OPENSSL_DEFAULT}): OpenSSL takes the
-     * settings with its default groups, whose syntax is OpenSSL 3.5's, a provider has the hybrid as a TLS group, and a
-     * round trip of its key encapsulation gives both sides the same secret.
+     * settings with its default groups, whose syntax is OpenSSL 3.5's, and with the hybrid alone
+     * ({@link Groups#HYBRID_ONLY}), so a provider has it as a TLS group; and a round trip of its key encapsulation gives
+     * both sides the same secret.
      *
      * @throws SafeBuffersException if one of them fails
      */
@@ -114,12 +122,34 @@ public final class TlsSettings {
         OpenSsl ssl = OpenSsl.get();
         withContext(ssl, ctx -> {
             apply(ssl, ctx, Groups.OPENSSL_DEFAULT);
-            try (Arena arena = Arena.ofConfined()) {
-                check(ssl, setGroups(ssl, ctx, arena, HYBRID), "the group " + HYBRID);
-            }
+            apply(ssl, ctx, Groups.HYBRID_ONLY);
             return null;
         });
         encapsulation(ssl);
+    }
+
+    /**
+     * The key exchange group a session negotiated, by name.
+     *
+     * @param ssl     the binding
+     * @param session an {@code SSL} whose handshake is done
+     * @return OpenSSL's short name of the group, {@link #HYBRID} for the hybrid, or its codepoint for a group OpenSSL
+     * has no name for; {@code "none"} if no group was negotiated
+     */
+    @SuppressWarnings("restricted")
+    public static String negotiatedGroup(OpenSsl ssl, MemorySegment session) {
+        long group = call(() -> (long) ssl.sslCtrl.invokeExact(session, OpenSsl.SSL_CTRL_GET_NEGOTIATED_GROUP, 0L,
+                MemorySegment.NULL));
+        if (group <= 0) {
+            return "none";
+        }
+        if ((group & OpenSsl.TLSEXT_NID_UNKNOWN) != 0) {
+            int codepoint = (int) (group & 0xFFFF);
+            return codepoint == HYBRID_CODEPOINT ? HYBRID : String.format("group 0x%04x", codepoint);
+        }
+        int nid = (int) group;
+        MemorySegment name = call(() -> (MemorySegment) ssl.objNid2sn.invokeExact(nid));
+        return name.equals(MemorySegment.NULL) ? "NID " + nid : name.reinterpret(64).getString(0);
     }
 
     /** A key pair of the hybrid, and its encapsulation and decapsulation, which must agree. */

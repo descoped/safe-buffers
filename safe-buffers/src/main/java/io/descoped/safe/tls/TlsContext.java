@@ -27,8 +27,9 @@ import static io.descoped.safe.internal.OpenSsl.call;
  *     ChaCha20-Poly1305 only, 256-bit keys first and AES-128-GCM last; no renegotiation, no compression. The key
  *     exchange is ECDHE (X25519, P-256, X448, P-521, P-384) and, where the platform's OpenSSL has it
  *     ({@link Capability#HYBRID_TLS}, OpenSSL 3.5 or later), the hybrid post-quantum X25519MLKEM768, in OpenSSL's own
- *     order; no finite-field DHE. The library sets these, so they are the same on every platform, whatever the
- *     system's OpenSSL configuration says.
+ *     order; no finite-field DHE. A context created with {@link KeyExchange#REQUIRE_HYBRID} offers the hybrid alone.
+ *     The library sets these, so they are the same on every platform, whatever the system's OpenSSL configuration
+ *     says.
  *     OpenSSL clears decrypted data from its buffers once it is handed over ({@code SSL_OP_CLEANSE_PLAINTEXT}).</li>
  *     <li>OpenSSL's security level is at least 2 on every platform (at least 112 bits: RSA and DH keys of 2048 bits
  *     or more, EC keys of 224 bits or more, no SHA-1 signatures); a system configured higher keeps its own.</li>
@@ -55,6 +56,21 @@ public final class TlsContext implements AutoCloseable {
         TLS_1_3
     }
 
+    /** Whether a context only takes the hybrid post-quantum key exchange. */
+    public enum KeyExchange {
+        /**
+         * The hybrid X25519MLKEM768 first where {@link Capability#HYBRID_TLS} is available, and the elliptic curves for
+         * servers without it, or everywhere else: the most servers.
+         */
+        PREFER_HYBRID,
+        /**
+         * The hybrid X25519MLKEM768 only, so that no connection's keys rest on classical cryptography alone: a server
+         * that does not take it is refused, and so is a platform without {@link Capability#HYBRID_TLS}, when the
+         * context is created. TLS 1.3 only, since TLS 1.2 has no hybrid.
+         */
+        REQUIRE_HYBRID
+    }
+
     /** OpenSSL's level 2: 112 bits of security. */
     private static final int MIN_SECURITY_LEVEL = 2;
     private static final System.Logger LOG = System.getLogger(TlsContext.class.getName());
@@ -62,13 +78,15 @@ public final class TlsContext implements AutoCloseable {
 
     private final OpenSsl ssl;
     private final MemorySegment ctx;
+    private final KeyExchange keyExchange;
     private final Free free;
     private final Cleaner.Cleanable cleanable;
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
 
-    private TlsContext(OpenSsl ssl, MemorySegment ctx) {
+    private TlsContext(OpenSsl ssl, MemorySegment ctx, KeyExchange keyExchange) {
         this.ssl = ssl;
         this.ctx = ctx;
+        this.keyExchange = keyExchange;
         this.free = new Free(ssl, ctx, new AtomicBoolean());
         this.cleanable = CLEANER.register(this, free);
     }
@@ -109,8 +127,43 @@ public final class TlsContext implements AutoCloseable {
      * @throws NullPointerException if {@code minimum} is {@code null}
      */
     public static TlsContext create(@Nullable Path caFile, Version minimum) {
+        return create(caFile, minimum, KeyExchange.PREFER_HYBRID);
+    }
+
+    /**
+     * Creates a context that allows TLS from {@code minimum} to 1.3, with the key exchange {@code keyExchange}. A
+     * context that must never fall back to a classical key exchange:
+     * <pre>{@code
+     * TlsContext.create(caFile, TlsContext.Version.TLS_1_3, TlsContext.KeyExchange.REQUIRE_HYBRID)
+     * }</pre>
+     *
+     * @param caFile      a PEM file of the only certificates to trust, or {@code null} for the system's
+     * @param minimum     the oldest TLS version to allow
+     * @param keyExchange whether only the hybrid post-quantum key exchange is taken
+     * @return the context, to close when no more sessions are opened from it
+     * @throws SafeBuffersException     if {@link Capability#TLS} is not available, or {@link Capability#HYBRID_TLS}
+     *                                  for {@link KeyExchange#REQUIRE_HYBRID}, or the CA file cannot be applied
+     * @throws IllegalArgumentException for {@link KeyExchange#REQUIRE_HYBRID} with {@link Version#TLS_1_2}, which has
+     *                                  no hybrid
+     * @throws NullPointerException     if {@code minimum} or {@code keyExchange} is {@code null}
+     */
+    public static TlsContext create(@Nullable Path caFile, Version minimum, KeyExchange keyExchange) {
         Objects.requireNonNull(minimum, "minimum");
-        Capability.require(Capability.TLS);
+        Objects.requireNonNull(keyExchange, "keyExchange");
+        boolean hybridOnly = keyExchange == KeyExchange.REQUIRE_HYBRID;
+        if (hybridOnly && minimum != Version.TLS_1_3) {
+            throw new IllegalArgumentException("The hybrid key exchange is TLS 1.3's: a context that requires it allows"
+                    + " TLS 1.3 only (Version.TLS_1_3)");
+        }
+        TlsSettings.Groups groups;
+        if (hybridOnly) {
+            Capability.require(Capability.TLS, Capability.HYBRID_TLS);
+            groups = TlsSettings.Groups.HYBRID_ONLY;
+        } else {
+            Capability.require(Capability.TLS);
+            groups = Capability.HYBRID_TLS.isAvailable() ? TlsSettings.Groups.OPENSSL_DEFAULT
+                    : TlsSettings.Groups.CURVES;
+        }
         OpenSsl ssl = OpenSsl.get();
         ssl.clearErrors();
         MemorySegment method = call(() -> (MemorySegment) ssl.tlsClientMethod.invokeExact());
@@ -118,7 +171,7 @@ public final class TlsContext implements AutoCloseable {
         if (ctx.equals(MemorySegment.NULL)) {
             throw new SafeBuffersException("Cannot create a TLS context: " + ssl.errors());
         }
-        TlsContext context = new TlsContext(ssl, ctx);
+        TlsContext context = new TlsContext(ssl, ctx, keyExchange);
         try (Arena arena = Arena.ofConfined()) {
             long oldest = minimum == Version.TLS_1_3 ? OpenSsl.TLS1_3_VERSION : OpenSsl.TLS1_2_VERSION;
             context.check(ctrl(ssl, ctx, OpenSsl.SSL_CTRL_SET_MIN_PROTO_VERSION, oldest) == 1,
@@ -136,8 +189,7 @@ public final class TlsContext implements AutoCloseable {
             long options = OpenSsl.SSL_OP_CLEANSE_PLAINTEXT | OpenSsl.SSL_OP_NO_COMPRESSION
                     | OpenSsl.SSL_OP_NO_RENEGOTIATION;
             call(() -> (long) ssl.ctxSetOptions.invokeExact(ctx, options));
-            TlsSettings.apply(ssl, ctx, Capability.HYBRID_TLS.isAvailable() ? TlsSettings.Groups.OPENSSL_DEFAULT
-                    : TlsSettings.Groups.CURVES);
+            TlsSettings.apply(ssl, ctx, groups);
             call(() -> {
                 ssl.ctxSetVerify.invokeExact(ctx, OpenSsl.SSL_VERIFY_PEER, MemorySegment.NULL);
                 return null;
@@ -192,7 +244,7 @@ public final class TlsContext implements AutoCloseable {
 
     /** A session the caller owns and closes. */
     private TlsSession newSession(String host) {
-        return new TlsSession(ssl, ctx, host);
+        return new TlsSession(ssl, ctx, host, keyExchange == KeyExchange.REQUIRE_HYBRID);
     }
 
     /** Frees the context; sessions already open keep their own reference to it. Idempotent. */
