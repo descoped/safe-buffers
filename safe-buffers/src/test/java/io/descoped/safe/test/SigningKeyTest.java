@@ -60,6 +60,7 @@ class SigningKeyTest {
 
     private static KeyPair rsa;
     private static KeyPair ec;
+    private static KeyPair ec384;
     private static KeyPair ed25519;
 
     private SecretMemory memory;
@@ -72,6 +73,9 @@ class SigningKeyTest {
         KeyPairGenerator e = KeyPairGenerator.getInstance("EC");
         e.initialize(new ECGenParameterSpec("secp256r1"));
         ec = e.generateKeyPair();
+        KeyPairGenerator e384 = KeyPairGenerator.getInstance("EC");
+        e384.initialize(new ECGenParameterSpec("secp384r1"));
+        ec384 = e384.generateKeyPair();
         ed25519 = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
     }
 
@@ -164,6 +168,25 @@ class SigningKeyTest {
                 assertEquals(64, signature.length);
                 assertTrue(verify("SHA256withECDSAinP1363Format", ec.getPublic(), signature));
             }
+        }
+    }
+
+    /** ES384 is r || s of 48 bytes each (RFC 7518 section 3.4), over SHA-384: the JDK verifies it. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void es384IsJoseRAndSAndVerifies(boolean nativeMessage) throws GeneralSecurityException {
+        try (SigningKey key = pkcs8(ec384.getPrivate().getEncoded())) {
+            assertEquals(SigningKey.Type.EC_P384, key.type());
+            assertEquals(List.of(SignatureAlgorithm.ES384), key.algorithms());
+            assertEquals(ec384.getPublic(), key.publicKey());
+            for (int i = 0; i < 300; i++) {
+                byte[] signature = sign(key, SignatureAlgorithm.ES384, nativeMessage);
+                assertEquals(96, signature.length);
+                assertTrue(verify("SHA384withECDSAinP1363Format", ec384.getPublic(), signature));
+            }
+            MemorySegment message = MemorySegment.ofArray(MESSAGE);
+            assertEquals("This EC_P384 key signs with [ES384], not ES256", assertThrows(
+                    IllegalArgumentException.class, () -> key.sign(SignatureAlgorithm.ES256, message)).getMessage());
         }
     }
 
@@ -326,14 +349,14 @@ class SigningKeyTest {
         byte[] small = Base64.getDecoder().decode(RSA_1024);
         assertEquals("An RSA key of 2048 to 16384 bits is read, not 1024", assertThrows(IllegalArgumentException.class,
                 () -> readPkcs8(small)).getMessage());
-        KeyPairGenerator p384 = KeyPairGenerator.getInstance("EC");
-        p384.initialize(new ECGenParameterSpec("secp384r1"));
-        byte[] onP384 = p384.generateKeyPair().getPrivate().getEncoded();
-        assertTrue(assertThrows(IllegalArgumentException.class, () -> readPkcs8(onP384)).getMessage()
-                .contains("P-256 only"));
+        KeyPairGenerator p521 = KeyPairGenerator.getInstance("EC");
+        p521.initialize(new ECGenParameterSpec("secp521r1"));
+        byte[] onP521 = p521.generateKeyPair().getPrivate().getEncoded();
+        assertEquals("An EC key is read on P-256 or P-384 only, not on secp521r1", assertThrows(
+                IllegalArgumentException.class, () -> readPkcs8(onP521)).getMessage());
         byte[] ed448 = KeyPairGenerator.getInstance("Ed448").generateKeyPair().getPrivate().getEncoded();
         assertTrue(assertThrows(IllegalArgumentException.class, () -> readPkcs8(ed448)).getMessage()
-                .startsWith("An RSA, EC P-256, Ed25519 or ML-DSA key is read"));
+                .startsWith("An RSA, EC P-256, EC P-384, Ed25519 or ML-DSA key is read"));
         KeyPairGenerator pss = KeyPairGenerator.getInstance("RSASSA-PSS");
         pss.initialize(2048);
         byte[] rsaPss = pss.generateKeyPair().getPrivate().getEncoded();
@@ -360,11 +383,11 @@ class SigningKeyTest {
         return B64URL.encodeToString(Arrays.copyOfRange(bytes, skip, bytes.length));
     }
 
-    private static String fixed(BigInteger value) {
+    private static String fixed(BigInteger value, int size) {
         byte[] bytes = value.toByteArray();
-        byte[] out = new byte[32];
-        int length = Math.min(bytes.length, 32);
-        System.arraycopy(bytes, bytes.length - length, out, 32 - length, length);
+        byte[] out = new byte[size];
+        int length = Math.min(bytes.length, size);
+        System.arraycopy(bytes, bytes.length - length, out, size - length, length);
         return B64URL.encodeToString(out);
     }
 
@@ -383,14 +406,17 @@ class SigningKeyTest {
         return members;
     }
 
+    /** An EC key's JWK members, on P-256 or P-384: the values the full size of the curve's coordinates. */
     private static Map<String, String> ecMembers(KeyPair pair) {
         ECPublicKey pub = (ECPublicKey) pair.getPublic();
+        int bits = pub.getParams().getCurve().getField().getFieldSize();
+        int size = (bits + 7) / 8;
         Map<String, String> members = new LinkedHashMap<>();
         members.put("kty", "EC");
-        members.put("crv", "P-256");
-        members.put("x", fixed(pub.getW().getAffineX()));
-        members.put("y", fixed(pub.getW().getAffineY()));
-        members.put("d", fixed(((ECPrivateKey) pair.getPrivate()).getS()));
+        members.put("crv", "P-" + bits);
+        members.put("x", fixed(pub.getW().getAffineX(), size));
+        members.put("y", fixed(pub.getW().getAffineY(), size));
+        members.put("d", fixed(((ECPrivateKey) pair.getPrivate()).getS(), size));
         return members;
     }
 
@@ -437,6 +463,12 @@ class SigningKeyTest {
             assertTrue(verify("SHA256withECDSAinP1363Format", ec.getPublic(), key.sign(SignatureAlgorithm.ES256,
                     MemorySegment.ofArray(MESSAGE))));
         }
+        try (SigningKey key = jwk(json(ecMembers(ec384), ""))) {
+            assertEquals(SigningKey.Type.EC_P384, key.type());
+            assertEquals(ec384.getPublic(), key.publicKey());
+            assertTrue(verify("SHA384withECDSAinP1363Format", ec384.getPublic(), key.sign(SignatureAlgorithm.ES384,
+                    MemorySegment.ofArray(MESSAGE))));
+        }
         try (SigningKey key = jwk(json(ed25519Members(ed25519), ""))) {
             assertEquals(ed25519.getPublic(), key.publicKey());
             assertTrue(verify("Ed25519", ed25519.getPublic(), key.sign(SignatureAlgorithm.EDDSA,
@@ -471,6 +503,10 @@ class SigningKeyTest {
         assertEquals("The JWK's alg is not one of [PS256, RS256]",
                 jwkRefusal(json(rsaMembers(), ",\"alg\":\"RS512\"")));
         assertEquals("The JWK's alg is not one of [ES256]", jwkRefusal(json(ecMembers(ec), ",\"alg\":\"none\"")));
+        assertEquals("The JWK's alg is not one of [ES384]", jwkRefusal(json(ecMembers(ec384), ",\"alg\":\"ES256\"")));
+        try (SigningKey key = jwk(json(ecMembers(ec384), ",\"alg\":\"ES384\""))) {
+            assertEquals(List.of(SignatureAlgorithm.ES384), key.algorithms());
+        }
         assertEquals("The JWK's use is not one of [sig]", jwkRefusal(json(ecMembers(ec), ",\"use\":\"enc\"")));
         assertEquals("The JWK's key_ops do not include sign",
                 jwkRefusal(json(ecMembers(ec), ",\"key_ops\":[\"verify\"]")));
@@ -500,6 +536,26 @@ class SigningKeyTest {
         Map<String, String> otherEd = ed25519Members(KeyPairGenerator.getInstance("Ed25519").generateKeyPair());
         assertEquals("The JWK's x is not the public key of its d",
                 jwkRefusal(json(with(ed25519Members(ed25519), "x", otherEd.get("x")), "")));
+    }
+
+    /**
+     * A P-384 JWK's values are 48 bytes (RFC 7518): a P-256 key named P-384 is refused, as is a short value, a curve
+     * that is not read, and halves that do not belong together.
+     */
+    @Test
+    void p384JwksAreRefusedWhenMalformed() throws GeneralSecurityException {
+        assertEquals("The JWK's d is 48 bytes, not 32", jwkRefusal(json(with(ecMembers(ec), "crv", "P-384"), "")));
+        Map<String, String> p384 = ecMembers(ec384);
+        assertEquals("The JWK's x is 48 bytes, not 47",
+                jwkRefusal(json(with(p384, "x", B64URL.encodeToString(new byte[47])), "")));
+        assertEquals("An EC JWK is read on P-256 or P-384 only", jwkRefusal(json(with(p384, "crv", "Ed25519"), "")));
+        assertEquals("The JWK's crv is not one of [P-256, P-384, Ed25519]",
+                jwkRefusal(json(with(p384, "crv", "P-521"), "")));
+        KeyPairGenerator e384 = KeyPairGenerator.getInstance("EC");
+        e384.initialize(new ECGenParameterSpec("secp384r1"));
+        Map<String, String> other = ecMembers(e384.generateKeyPair());
+        assertEquals("The key's private and public halves do not belong together",
+                jwkRefusal(json(with(p384, "d", other.get("d")), "")));
     }
 
     /** A JWK that names two kinds of key is a mistake, not one of them. */
@@ -548,13 +604,17 @@ class SigningKeyTest {
     // ------------------------------------------------------------------------------------------------ Generation
 
     @ParameterizedTest
-    @EnumSource(value = SigningKey.Type.class, names = {"EC_P256", "ED25519"})
+    @EnumSource(value = SigningKey.Type.class, names = {"EC_P256", "EC_P384", "ED25519"})
     void generatedKeysSignAndDiffer(SigningKey.Type type) throws GeneralSecurityException {
         try (SigningKey one = SigningKey.generate(type); SigningKey two = SigningKey.generate(type)) {
             assertEquals(type, one.type());
             assertNotEquals(one.publicKey(), two.publicKey());
             SignatureAlgorithm algorithm = type.algorithms().iterator().next();
-            String jdk = type == SigningKey.Type.EC_P256 ? "SHA256withECDSAinP1363Format" : "Ed25519";
+            String jdk = switch (type) {
+                case EC_P256 -> "SHA256withECDSAinP1363Format";
+                case EC_P384 -> "SHA384withECDSAinP1363Format";
+                default -> "Ed25519";
+            };
             assertTrue(verify(jdk, one.publicKey(), one.sign(algorithm, MemorySegment.ofArray(MESSAGE))));
         }
     }
@@ -625,7 +685,7 @@ class SigningKeyTest {
         }
         assertEquals(SignatureAlgorithm.EDDSA, SignatureAlgorithm.fromJose("Ed25519").orElseThrow());
         assertEquals(SignatureAlgorithm.RS256, SignatureAlgorithm.fromJose("RS256").orElseThrow());
-        for (String legacy : List.of("RS384", "RS512", "HS256", "none", "ES384")) {
+        for (String legacy : List.of("RS384", "RS512", "HS256", "none", "ES512")) {
             assertTrue(SignatureAlgorithm.fromJose(legacy).isEmpty(), legacy);
         }
     }

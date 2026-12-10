@@ -82,7 +82,7 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
 
 ## What is not post-quantum
 
-- **Classical signatures.** PS256, RS256, ES256 and EdDSA are classical: NIST deprecates them after 2030 and
+- **Classical signatures.** PS256, RS256, ES256, ES384 and EdDSA are classical: NIST deprecates them after 2030 and
   disallows them after 2035. A signature must hold only while it is checked, so recording one gains an attacker
   nothing later. The exception is a signature that must hold for years, such as a signed document or a long-lived
   token: that needs ML-DSA.
@@ -112,6 +112,7 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
 | AES-128-GCM | TLS, last | approved, category 1 | no |
 | ECDHE | TLS, besides the hybrid; OpenSSL before 3.5; TLS 1.2 | deprecated after 2030, disallowed after 2035 | no |
 | PS256, RS256, ES256, EdDSA | `SigningKey`; mutual TLS with PS256 or RS256 (RSA keys) | deprecated after 2030, disallowed after 2035 | no: a post-quantum signature |
+| ES384 | `SigningKey` | deprecated after 2030, disallowed after 2035 | no: ECDSA on P-384 is CNSA 1.0's signature, which CNSA 2.0 replaces with CRYSTALS-Dilithium (ML-DSA-87) |
 | ML-DSA-44, ML-DSA-65, ML-DSA-87 | `SigningKey`, OpenSSL 3.5 or later | approved (FIPS 204), categories 2, 3 and 5 | ML-DSA-87 only: CNSA 2.0 names CRYSTALS-Dilithium at Level V, which FIPS 204 standardised as ML-DSA-87 (category 5) |
 
 So safe-buffers follows NIST's post-quantum guidance where it is post-quantum, and says where it is not. It does not
@@ -172,7 +173,7 @@ made them.
 - NSA, *Announcing the Commercial National Security Algorithm Suite 2.0*, Cybersecurity Advisory PP-22-1338,
   version 1.0, September 2022 (Table III: CRYSTALS-Kyber and CRYSTALS-Dilithium, Level V parameters for all
   classification levels; footnote 1, at the transition timeline: hybrids "may be allowed or required due to protocol
-  standards"; Table V, CNSA 1.0: ECDH on P-384):
+  standards"; Table V, CNSA 1.0: ECDH and ECDSA on P-384):
   <https://media.defense.gov/2025/May/30/2003728741/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS.PDF>
 - NSA, *CNSA 2.0 FAQ*, version 2.2, October 2026:
   <https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0__FAQ_v2.2.PDF>

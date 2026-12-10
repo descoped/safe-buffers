@@ -16,15 +16,14 @@ safe-buffers](usage.md#hashes-and-hmac-sha256)). Every failure path wipes what i
 decryption that fails leaves no plaintext.
 
 Only modern cryptography is offered (AES-256-GCM, XAES-256-GCM, PBKDF2-HMAC-SHA256 with at least 600,000
-iterations, Argon2id, SHA-256, HMAC-SHA256, and signatures with RSA-PSS, ECDSA on P-256, Ed25519 and ML-DSA), with
-minimum parameters it enforces. One older signature is there because peers still require it: RS256
+iterations, Argon2id, SHA-256, HMAC-SHA256, and signatures with RSA-PSS, ECDSA on P-256 and P-384, Ed25519 and
+ML-DSA), with minimum parameters it enforces. One older signature is there because peers still require it: RS256
 (RSASSA-PKCS1-v1_5 with SHA-256, on RSA keys of at least 2048 bits), which some services take and nothing newer, and
-which
-TLS 1.2 calls `rsa_pkcs1_sha256`. An RSA key lists it after PS256, so a caller that picks the best both sides take
-uses PSS wherever it can. Private keys are read as unencrypted PKCS#8 or a private JWK; PKCS#12, encrypted PKCS#8 and
-the legacy PEM forms are not read, and a key a user has in one is converted once with `openssl`. There are no legacy
-algorithms, modes or formats beyond that one, and no path for data a user wrote with them: a user that has such data
-deals with it in its own code.
+which TLS 1.2 calls `rsa_pkcs1_sha256`. An RSA key lists it after PS256, so a caller that picks the best both sides
+take uses PSS wherever it can. Private keys are read as unencrypted PKCS#8 or a private JWK; PKCS#12, encrypted
+PKCS#8 and the legacy PEM forms are not read, and a key a user has in one is converted once with `openssl`. There are
+no legacy algorithms, modes or formats beyond that one, and no path for data a user wrote with them: a user that has
+such data deals with it in its own code.
 
 The AES keys of `io.descoped.safe.crypto` are 256 bits only, which keeps them strong against a quantum computer; TLS
 prefers 256-bit keys and offers AES-128-GCM last, since every TLS 1.3 server must support it. Where the platform's

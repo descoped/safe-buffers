@@ -195,6 +195,15 @@ final class SelfTests {
         }
     }
 
+    /** A generated key, and an ES384 signature the JDK verifies. */
+    static void ecP384() {
+        try (SigningKey key = SigningKey.generate(SigningKey.Type.EC_P384)) {
+            byte[] message = MESSAGE.getBytes(StandardCharsets.US_ASCII);
+            verify("ES384", "SHA384withECDSAinP1363Format", null, key, message,
+                    key.sign(SignatureAlgorithm.ES384, MemorySegment.ofArray(message)));
+        }
+    }
+
     /** RFC 8032's TEST 2, read as PKCS#8: Ed25519 is deterministic, so the signature is the RFC's. */
     static void ed25519() {
         try (Arena arena = Arena.ofConfined();

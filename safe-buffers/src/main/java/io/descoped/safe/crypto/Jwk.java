@@ -16,14 +16,14 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 
 /**
  * A private JWK (RFC 7517, 7518, 8037) read in native memory and written as PKCS#8 DER into {@link Scratch}, so that
- * OpenSSL reads it as it reads any PKCS#8 key. RSA with all its CRT values (no {@code oth}), EC on P-256, OKP on
- * Ed25519, and AKP (RFC 9964) for ML-DSA, whose {@code alg} names the parameter set, {@code priv} is the 32-byte seed
- * and {@code pub} the public key; a member of another kind (a {@code crv} on RSA, an {@code n} on EC) is refused. The JSON's structure is
- * parsed strictly, and the members the key needs are plain strings: unpadded Base64url for the values. Unknown members
- * (such as {@code kid} or {@code x5c}) are skipped, and their values are checked only loosely: strings, objects and
- * arrays by their structure, and a scalar as any run of letters, digits and number signs, not as {@code true},
- * {@code false}, {@code null} or a number. The parser branches on the JSON's structure only; the values are decoded in
- * constant time.
+ * OpenSSL reads it as it reads any PKCS#8 key. RSA with all its CRT values (no {@code oth}), EC on P-256 or P-384,
+ * OKP on Ed25519, and AKP (RFC 9964) for ML-DSA, whose {@code alg} names the parameter set, {@code priv} is the 32-byte
+ * seed and {@code pub} the public key; a member of another kind (a {@code crv} on RSA, an {@code n} on EC) is refused.
+ * The JSON's structure is parsed strictly, and the members the key needs are plain strings: unpadded Base64url for the
+ * values. Unknown members (such as {@code kid} or {@code x5c}) are skipped, and their values are checked only loosely:
+ * strings, objects and arrays by their structure, and a scalar as any run of letters, digits and number signs, not as
+ * {@code true}, {@code false}, {@code null} or a number. The parser branches on the JSON's structure only; the values
+ * are decoded in constant time.
  */
 final class Jwk {
 
@@ -53,6 +53,11 @@ final class Jwk {
     /** AlgorithmIdentifier: id-ecPublicKey on prime256v1. */
     private static final byte[] EC_P256 = {0x30, 0x13, 0x06, 0x07, 0x2A, (byte) 0x86, 0x48, (byte) 0xCE, 0x3D, 0x02,
             0x01, 0x06, 0x08, 0x2A, (byte) 0x86, 0x48, (byte) 0xCE, 0x3D, 0x03, 0x01, 0x07};
+    /** AlgorithmIdentifier: id-ecPublicKey on secp384r1 (1.3.132.0.34). */
+    private static final byte[] EC_P384 = {0x30, 0x10, 0x06, 0x07, 0x2A, (byte) 0x86, 0x48, (byte) 0xCE, 0x3D, 0x02,
+            0x01, 0x06, 0x05, 0x2B, (byte) 0x81, 0x04, 0x00, 0x22};
+    /** The size of a P-384 coordinate and private key, in bytes (RFC 7518 sections 6.2.1.2 and 6.2.2.1). */
+    private static final int P384_LENGTH = 48;
     /** AlgorithmIdentifier: id-Ed25519. */
     private static final byte[] ED25519 = {0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70};
     /**
@@ -287,14 +292,17 @@ final class Jwk {
                 throw new IllegalArgumentException("The JWK's kty is " + kty + ", but it has " + foreign);
             }
         }
-        String crv = members.containsKey("crv") ? plain("crv", List.of("P-256", "Ed25519")) : null;
+        String crv = members.containsKey("crv") ? plain("crv", List.of("P-256", "P-384", "Ed25519")) : null;
         SigningKey.Type type = switch (kty) {
             case "RSA" -> SigningKey.Type.RSA;
             case "EC" -> {
-                if (!"P-256".equals(crv)) {
-                    throw new IllegalArgumentException("An EC JWK is read on P-256 only");
+                if ("P-256".equals(crv)) {
+                    yield SigningKey.Type.EC_P256;
                 }
-                yield SigningKey.Type.EC_P256;
+                if ("P-384".equals(crv)) {
+                    yield SigningKey.Type.EC_P384;
+                }
+                throw new IllegalArgumentException("An EC JWK is read on P-256 or P-384 only");
             }
             case "OKP" -> {
                 if (!"Ed25519".equals(crv)) {
@@ -322,10 +330,11 @@ final class Jwk {
         }
         return switch (type) {
             case RSA -> new Read(type, rsa(scratch), algorithm, null);
-            case EC_P256 -> new Read(type, ec(scratch), algorithm, null);
+            case EC_P256 -> new Read(type, ec(scratch, EC_P256, KEY_LENGTH), algorithm, null);
+            case EC_P384 -> new Read(type, ec(scratch, EC_P384, P384_LENGTH), algorithm, null);
             case ED25519 -> {
                 MemorySegment x = value("x", scratch);
-                exactly("x", x);
+                exactly("x", x, KEY_LENGTH);
                 yield new Read(type, ed25519(scratch), algorithm, x);
             }
             case ML_DSA_44, ML_DSA_65, ML_DSA_87 -> new Read(type, mlDsa(type, scratch), algorithm,
@@ -371,27 +380,30 @@ final class Jwk {
         return out;
     }
 
-    /** ECPrivateKey (RFC 5915), with the public point, in PrivateKeyInfo. */
-    private MemorySegment ec(Scratch scratch) {
+    /**
+     * ECPrivateKey (RFC 5915), with the public point, in PrivateKeyInfo: on the curve of {@code algorithmIdentifier},
+     * whose coordinates and private key are {@code length} bytes.
+     */
+    private MemorySegment ec(Scratch scratch, byte[] algorithmIdentifier, int length) {
         MemorySegment d = value("d", scratch);
         MemorySegment x = value("x", scratch);
         MemorySegment y = value("y", scratch);
-        exactly("d", d);
-        exactly("x", x);
-        exactly("y", y);
-        long point = 1 + 1 + 2L * KEY_LENGTH;
+        exactly("d", d, length);
+        exactly("x", x, length);
+        exactly("y", y, length);
+        long point = 1 + 1 + 2L * length;
         long publicKey = Der.tlv(Der.tlv(point));
-        long ecKey = VERSION_1.length + Der.tlv(KEY_LENGTH) + publicKey;
-        long info = VERSION_0.length + EC_P256.length + Der.tlv(Der.tlv(ecKey));
+        long ecKey = VERSION_1.length + Der.tlv(length) + publicKey;
+        long info = VERSION_0.length + algorithmIdentifier.length + Der.tlv(Der.tlv(ecKey));
         MemorySegment out = scratch.allocate(Der.tlv(info));
         Der der = new Der(out);
         der.header(Der.SEQUENCE, info);
         der.raw(VERSION_0);
-        der.raw(EC_P256);
+        der.raw(algorithmIdentifier);
         der.header(Der.OCTET_STRING, Der.tlv(ecKey));
         der.header(Der.SEQUENCE, ecKey);
         der.raw(VERSION_1);
-        der.header(Der.OCTET_STRING, KEY_LENGTH);
+        der.header(Der.OCTET_STRING, length);
         der.raw(d);
         der.header(Der.CONTEXT_1, Der.tlv(point));
         der.header(Der.BIT_STRING, point);
@@ -405,7 +417,7 @@ final class Jwk {
     /** CurvePrivateKey (RFC 8410) in PrivateKeyInfo. */
     private MemorySegment ed25519(Scratch scratch) {
         MemorySegment d = value("d", scratch);
-        exactly("d", d);
+        exactly("d", d, KEY_LENGTH);
         long inner = Der.tlv(KEY_LENGTH);
         long info = VERSION_0.length + ED25519.length + Der.tlv(inner);
         MemorySegment out = scratch.allocate(Der.tlv(info));
@@ -422,7 +434,7 @@ final class Jwk {
     /** ML-DSA-PrivateKey (RFC 9881) in its seed form, the only form RFC 9964 gives, in PrivateKeyInfo. */
     private MemorySegment mlDsa(SigningKey.Type type, Scratch scratch) {
         MemorySegment seed = value("priv", scratch);
-        exactly("priv", seed);
+        exactly("priv", seed, KEY_LENGTH);
         long inner = Der.tlv(KEY_LENGTH);
         long info = VERSION_0.length + ML_DSA_ALGORITHM.length + 1 + Der.tlv(inner);
         MemorySegment out = scratch.allocate(Der.tlv(info));
@@ -441,9 +453,9 @@ final class Jwk {
         return out;
     }
 
-    private static void exactly(String name, MemorySegment value) {
-        if (value.byteSize() != KEY_LENGTH) {
-            throw new IllegalArgumentException("The JWK's " + name + " is " + KEY_LENGTH + " bytes, not "
+    private static void exactly(String name, MemorySegment value, int length) {
+        if (value.byteSize() != length) {
+            throw new IllegalArgumentException("The JWK's " + name + " is " + length + " bytes, not "
                     + value.byteSize());
         }
     }

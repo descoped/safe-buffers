@@ -37,8 +37,8 @@ class CapabilityTest {
     static final String EXPECTED = "SAFE_BUFFERS_EXPECT_CAPABILITIES";
     /** What the library's floor, OpenSSL 3.0, has. */
     private static final Set<Capability> FLOOR = EnumSet.of(Capability.RANDOM, Capability.SHA_256,
-            Capability.AES_256_GCM, Capability.PBKDF2, Capability.RSA, Capability.EC_P256, Capability.ED25519,
-            Capability.TLS);
+            Capability.AES_256_GCM, Capability.PBKDF2, Capability.RSA, Capability.EC_P256, Capability.EC_P384,
+            Capability.ED25519, Capability.TLS);
 
     @TempDir
     Path dir;
