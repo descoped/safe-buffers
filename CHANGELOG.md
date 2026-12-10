@@ -17,7 +17,7 @@ too, so a changed message is listed even where its meaning is the same.
 
 - **New enum constants.** `SigningKey.Type` and `SignatureAlgorithm` have `ML_DSA_44`, `ML_DSA_65` and `ML_DSA_87`.
   Code that switches over either without a `default` no longer compiles: add the new cases, or a `default`.
-- **Changed messages** (`IllegalArgumentException` as before):
+- **Changed messages** (the same exception types as before):
   - A key of a kind not read: "An RSA, EC P-256 or Ed25519 key is read; this one is OpenSSL's kind *n*" is now
     "An RSA, EC P-256, Ed25519 or ML-DSA key is read; this one is OpenSSL's kind *n*". An ML-DSA key, which 0.1.0
     refused this way, is now read where `Capability.ML_DSA` is available.
