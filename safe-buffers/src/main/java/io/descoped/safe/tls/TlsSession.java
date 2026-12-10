@@ -160,8 +160,8 @@ public final class TlsSession implements AutoCloseable {
                 throw new SSLHandshakeException("The server's certificate is not accepted: " + verifyError(verify));
             }
             throw new SSLHandshakeException("The TLS handshake failed: " + ssl.errors() + (hybridOnly
-                    ? "; this context takes only the hybrid key exchange " + TlsSettings.HYBRID
-                    + ", so a server that does not take it is refused" : ""));
+                    ? "; one possible cause: this context takes only the hybrid key exchange " + TlsSettings.HYBRID
+                    + ", and a server that does not take it is refused" : ""));
         } finally {
             Reference.reachabilityFence(this);
         }

@@ -107,7 +107,7 @@ public final class TlsContext implements AutoCloseable {
     }
 
     /**
-     * Creates a context for TLS 1.2 and 1.3.
+     * Creates a context for TLS 1.2 and 1.3, with the key exchange {@link KeyExchange#PREFER_HYBRID}.
      *
      * @param caFile a PEM file of the only certificates to trust, or {@code null} for the system's
      * @return the context, to close when no more sessions are opened from it
@@ -118,7 +118,8 @@ public final class TlsContext implements AutoCloseable {
     }
 
     /**
-     * Creates a context that allows TLS from {@code minimum} to 1.3.
+     * Creates a context that allows TLS from {@code minimum} to 1.3, with the key exchange
+     * {@link KeyExchange#PREFER_HYBRID}.
      *
      * @param caFile  a PEM file of the only certificates to trust, or {@code null} for the system's
      * @param minimum the oldest TLS version to allow

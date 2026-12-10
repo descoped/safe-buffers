@@ -149,7 +149,7 @@ public final class TlsSettings {
         }
         int nid = (int) group;
         MemorySegment name = call(() -> (MemorySegment) ssl.objNid2sn.invokeExact(nid));
-        return name.equals(MemorySegment.NULL) ? "NID " + nid : name.reinterpret(64).getString(0);
+        return name.equals(MemorySegment.NULL) ? "NID " + nid : name.reinterpret(Long.MAX_VALUE).getString(0);
     }
 
     /** A key pair of the hybrid, and its encapsulation and decapsulation, which must agree. */
