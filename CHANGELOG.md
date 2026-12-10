@@ -14,9 +14,10 @@ Post-quantum signatures, a TLS mode that uses only the post-quantum key exchange
 what the platform's OpenSSL can do. ML-DSA (FIPS 204) signs with keys kept off the Java heap like every other key;
 `TlsContext` can require the hybrid X25519MLKEM768 and refuse any server without it; and `Capability` proves each
 algorithm with a self-test, so an application asks once at startup for what it needs and fails there, with the reason,
-rather than at its first request. OpenSSL 3.0 is still enough for everything 0.1.0 did; ML-DSA and the hybrid need
-OpenSSL 3.5 or later. Upgrading from 0.1.0: an application that neither switches over `SigningKey.Type` or
-`SignatureAlgorithm` without a `default` nor matches exception messages changes nothing (Breaking, below).
+rather than at its first request. What 0.1.0 did needs the same OpenSSL as before (3.0, or 3.2 for Argon2id); ML-DSA
+and the hybrid need OpenSSL 3.5 or later. Upgrading from 0.1.0: an application that neither switches over
+`SigningKey.Type` or `SignatureAlgorithm` without a `default` nor matches exception messages needs no code change; on
+an OpenSSL that lacks an algorithm, its operations now fail before they start (Breaking, below).
 
 ### Breaking
 
