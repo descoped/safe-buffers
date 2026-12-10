@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -23,13 +24,33 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@link TlsSession} against the JDK's own TLS server, as CI runs it: on JDK 25 and the newest JDK, with OpenSSL 3.0
- * and 3.5. Every cipher suite, key exchange group and kind of server certificate the client offers reaches a JDK
- * server that takes only that one; what the client does not offer, or what is too weak, is refused.
+ * and 3.5, and with OpenSSL's FIPS provider ({@link #FIPS}). Every cipher suite, key exchange group and kind of server
+ * certificate the client offers reaches a JDK server that takes only that one; what the client does not offer, or what
+ * is too weak, is refused.
  */
 class TlsInteropTest {
 
     private static final byte[] REQUEST = "request".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] REPLY = "reply".getBytes(StandardCharsets.US_ASCII);
+    /**
+     * Set to {@code true} where OpenSSL's FIPS provider is its only one, as in CI's job of that name: it has no X25519,
+     * X448 or ChaCha20-Poly1305, so the client cannot offer them, and a server that takes only one of them is refused.
+     */
+    private static final String FIPS = "SAFE_BUFFERS_FIPS";
+
+    /** Whether the client cannot offer {@code name}, a cipher suite or group, because the FIPS provider lacks it. */
+    private static boolean outsideFips(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return "true".equals(System.getenv(FIPS))
+                && (lower.contains("chacha20") || lower.equals("x25519") || lower.equals("x448"));
+    }
+
+    /** The server refuses because the client offers nothing it takes, and not for another reason. */
+    private static void assertNothingInCommon(TlsContext context, String server, Consumer<SSLParameters> only) {
+        String why = assertThrows(SSLException.class, () -> connect(context, server, only)).getMessage();
+        String lower = String.valueOf(why).toLowerCase(Locale.ROOT);
+        assertTrue(lower.contains("no cipher suites in common") || lower.contains("no common named group"), why);
+    }
 
     @TempDir
     static Path keys;
@@ -50,7 +71,7 @@ class TlsInteropTest {
     }
 
     /** A handshake and a round trip with a server that the {@code configure}d parameters restrict. */
-    private static Pair connect(TlsContext context, String server, java.util.function.Consumer<SSLParameters> configure)
+    private static Pair connect(TlsContext context, String server, Consumer<SSLParameters> configure)
             throws Exception {
         TlsSession client = context.open("127.0.0.1");
         Pair pair = new Pair(client, servers.get(server));
@@ -79,11 +100,16 @@ class TlsInteropTest {
             "TLSv1.2, rsa2048, TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256",
             "TLSv1.2, rsa2048, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"})
     void everyCipherSuiteOfferedReachesTheJdk(String protocol, String server, String suite) throws Exception {
+        Consumer<SSLParameters> only = p -> {
+            p.setProtocols(new String[]{protocol});
+            p.setCipherSuites(new String[]{suite});
+        };
         try (TlsContext context = TlsContext.create(trusted)) {
-            Pair pair = connect(context, server, p -> {
-                p.setProtocols(new String[]{protocol});
-                p.setCipherSuites(new String[]{suite});
-            });
+            if (outsideFips(suite)) {
+                assertNothingInCommon(context, server, only);
+                return;
+            }
+            Pair pair = connect(context, server, only);
             try (var _ = pair.client) {
                 assertEquals(suite, pair.engine.getSession().getCipherSuite());
                 assertEquals(protocol, pair.engine.getSession().getProtocol());
@@ -118,11 +144,16 @@ class TlsInteropTest {
             "TLSv1.3, ec256, secp521r1", "TLSv1.3, ec256, x448",
             "TLSv1.2, rsa2048, x25519", "TLSv1.2, rsa2048, secp256r1", "TLSv1.2, rsa2048, secp384r1"})
     void everyKeyExchangeGroupReachesTheJdk(String protocol, String server, String group) throws Exception {
+        Consumer<SSLParameters> only = p -> {
+            p.setProtocols(new String[]{protocol});
+            p.setNamedGroups(new String[]{group});
+        };
         try (TlsContext context = TlsContext.create(trusted)) {
-            Pair pair = connect(context, server, p -> {
-                p.setProtocols(new String[]{protocol});
-                p.setNamedGroups(new String[]{group});
-            });
+            if (outsideFips(group)) {
+                assertNothingInCommon(context, server, only);
+                return;
+            }
+            Pair pair = connect(context, server, only);
             try (var _ = pair.client) {
                 assertEquals(protocol, pair.engine.getSession().getProtocol());
             }

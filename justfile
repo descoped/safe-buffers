@@ -22,6 +22,8 @@ logs := "target/just"
 # The capabilities (io.descoped.safe.crypto.Capability) each OpenSSL must have, as CI's jobs name them.
 openssl30 := "RANDOM,SHA_256,AES_256_GCM,PBKDF2,RSA,EC_P256,EC_P384,ED25519,TLS"
 openssl35 := openssl30 + ",ARGON2ID,ML_DSA,HYBRID_TLS,HYBRID_TLS_ML_KEM_1024"
+# OpenSSL 3.5 with its FIPS provider as the only one: no Argon2id.
+fips := openssl30 + ",ML_DSA,HYBRID_TLS,HYBRID_TLS_ML_KEM_1024"
 
 default:
     just --list --unsorted
@@ -76,6 +78,19 @@ linux modules="safe-buffers,safe-buffers-test-support" tests="": (_docker `cat .
 
 # The same on OpenSSL 3.0 (Ubuntu 24.04), the library's floor, as CI's Build jobs. Usage: just linux-openssl30 [modules] [tests]
 linux-openssl30 modules="safe-buffers,safe-buffers-test-support" tests="": (_docker `cat .java-version` "noble" openssl30 modules tests)
+
+# The same on OpenSSL 3.5 with its FIPS provider as the only one, as CI's FIPS job; the provider is built once into a
+# Docker volume (src/it/fips/provider.sh). Usage: just linux-fips [modules] [tests]
+linux-fips modules="safe-buffers,safe-buffers-test-support" tests="":
+    docker run --rm -v "$PWD":/src:ro -v safe-buffers-m2:/root/.m2 -v safe-buffers-fips:/opt/fips \
+        -e SAFE_BUFFERS_EXPECT_CAPABILITIES={{fips}} -e SAFE_BUFFERS_FIPS=true \
+        maven:3-eclipse-temurin-`cat .java-version`-resolute bash -c \
+        'set -o pipefail; (apt-get update -qq && apt-get install -y -qq unzip) >/dev/null 2>&1; \
+        /src/src/it/fips/provider.sh /opt/fips > /tmp/fips.log 2>&1 || { cat /tmp/fips.log; exit 1; }; grep -E "^FIPS provider|signed by" /tmp/fips.log; \
+        cp -r /src /w && cd /w && rm -rf */target target; \
+        OPENSSL_CONF=/opt/fips/openssl.cnf OPENSSL_MODULES=/opt/fips ./mvnw -B verify -pl {{modules}} -am -Djacoco.skip=true \
+        {{ if tests == "" { "" } else { "-Dsurefire.failIfNoSpecifiedTests=false -Dtest=" + tests } }} > /tmp/build.log 2>&1; rc=$?; \
+        grep -E "Tests run:.*in |FAIL|ERROR\]|BUILD|available \[" /tmp/build.log; exit $rc'
 
 # The same in Docker on the newest JDK, the JDK of CI's job newest-jdk. Usage: just linux-newest [modules] [tests]
 linux-newest modules="safe-buffers,safe-buffers-test-support" tests="": (_docker newest_jdk "resolute" openssl35 modules tests)

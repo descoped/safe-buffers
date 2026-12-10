@@ -45,6 +45,11 @@ under "Breaking" in its release, with what to do ([versions](https://github.com/
   the first message (its share is 1665 bytes): a server that wants it asks for it, at the cost of a round trip. The
   rest of the default groups and key shares are as before, now written out rather than taken from OpenSSL's
   `DEFAULT` list.
+- Tested with OpenSSL 3.5's FIPS provider as OpenSSL's only provider: every capability but Argon2id is available, and
+  TLS offers no X25519, X448 or ChaCha20-Poly1305 there
+  ([Compatibility](https://github.com/descoped/safe-buffers-project/blob/main/docs/compatibility.md#with-openssls-fips-provider)).
+  No FIPS 140 claim.
+- The hybrids are cited from RFC 10024, the published form of the IETF draft.
 
 ## 0.2.0
 

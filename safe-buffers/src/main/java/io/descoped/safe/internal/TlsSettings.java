@@ -35,7 +35,7 @@ public final class TlsSettings {
     private static final String CURVES = "X25519:P-256:X448:P-521:P-384";
     /** The hybrid post-quantum group with ML-KEM-768, the one OpenSSL 3.5 offers by default. */
     public static final String HYBRID = "X25519MLKEM768";
-    /** {@link #HYBRID}'s codepoint in IANA's TLS Supported Groups registry (draft-ietf-tls-ecdhe-mlkem). */
+    /** {@link #HYBRID}'s codepoint in IANA's TLS Supported Groups registry (RFC 10024, section 7). */
     private static final int HYBRID_CODEPOINT = 0x11EC;
     /** The hybrid post-quantum group with ML-KEM-1024: P-384 with ML-KEM-1024. */
     public static final String HYBRID_1024 = "SecP384r1MLKEM1024";

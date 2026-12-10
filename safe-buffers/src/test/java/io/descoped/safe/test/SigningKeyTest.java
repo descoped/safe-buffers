@@ -4,6 +4,7 @@ import io.descoped.safe.SafeBuffersException;
 import io.descoped.safe.Secret;
 import io.descoped.safe.SecretMemory;
 import io.descoped.safe.crypto.Argon2id;
+import io.descoped.safe.crypto.Capability;
 import io.descoped.safe.crypto.SignatureAlgorithm;
 import io.descoped.safe.crypto.SigningKey;
 import org.junit.jupiter.api.AfterEach;
@@ -663,7 +664,8 @@ class SigningKeyTest {
 
     /**
      * Reading or generating a key changes nothing for the rest of the process: OpenSSL's state is left as it was, so
-     * Argon2id, which needs megabytes from OpenSSL, still works (where OpenSSL has it, 3.2 or later).
+     * Argon2id, which needs megabytes from OpenSSL, still works where OpenSSL has it: 3.2 or later, and not with the
+     * FIPS provider alone, which has no Argon2id.
      */
     @Test
     void aKeyLeavesOpenSslAsItWas() {
@@ -674,7 +676,10 @@ class SigningKeyTest {
                      Argon2id.Parameters.RECOMMENDED, 32)) {
             assertEquals(32, key.length());
         } catch (SafeBuffersException e) {
-            assertTrue(e.getMessage().startsWith("Argon2id needs OpenSSL 3.2 or later"), e.getMessage());
+            String why = e.getMessage();
+            assertFalse(Capability.ARGON2ID.isAvailable(), why);
+            assertTrue(why.startsWith("Argon2id needs OpenSSL 3.2 or later")
+                    || why.startsWith("Argon2id is not available in OpenSSL 3."), why);
         }
     }
 
