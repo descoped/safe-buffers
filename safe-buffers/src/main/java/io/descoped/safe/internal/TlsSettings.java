@@ -5,6 +5,7 @@ import io.descoped.safe.SafeBuffersException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -24,53 +25,70 @@ public final class TlsSettings {
             + ":TLS_AES_128_GCM_SHA256";
     private static final String TLS12_CIPHERS = "ECDHE+AESGCM+AES256:ECDHE+CHACHA20:ECDHE+AESGCM+AES128";
     /**
-     * OpenSSL's own default groups, order and key shares (the hybrid X25519MLKEM768 among them, each entry skipped if
-     * a provider lacks it), less finite-field DHE. Every TLS 1.3 server can do without it, since RFC 8446 requires
-     * secp256r1, and in tests some TLS 1.3 handshakes over it with the JDK's server failed, up to 8 in 1,000, while
-     * none over an elliptic curve did. The syntax is OpenSSL 3.5's: an older OpenSSL refuses the list.
+     * After the hybrids, OpenSSL 3.5's default elliptic curves, tuples and key share (its {@code TLS_DEFAULT_GROUP_LIST},
+     * each entry skipped if a provider lacks it), less finite-field DHE. Every TLS 1.3 server can do without it, since
+     * RFC 8446 requires secp256r1, and in tests some TLS 1.3 handshakes over it with the JDK's server failed, up to 8 in
+     * 1,000, while none over an elliptic curve did. The syntax is OpenSSL 3.5's: an older OpenSSL refuses the list.
      */
-    private static final String DEFAULT_GROUPS = "DEFAULT:-ffdhe2048:-ffdhe3072:-ffdhe4096:-ffdhe6144:-ffdhe8192";
-    /** Where {@link #DEFAULT_GROUPS} is refused: OpenSSL 3.0's default elliptic curves, in their default order. */
+    private static final String AFTER_HYBRIDS = " / ?*X25519:?secp256r1 / ?X448:?secp384r1:?secp521r1";
+    /** Where there is no hybrid: OpenSSL 3.0's default elliptic curves, in their default order. */
     private static final String CURVES = "X25519:P-256:X448:P-521:P-384";
-    /** The hybrid post-quantum group. */
+    /** The hybrid post-quantum group with ML-KEM-768, the one OpenSSL 3.5 offers by default. */
     public static final String HYBRID = "X25519MLKEM768";
     /** {@link #HYBRID}'s codepoint in IANA's TLS Supported Groups registry (draft-ietf-tls-ecdhe-mlkem). */
     private static final int HYBRID_CODEPOINT = 0x11EC;
+    /** The hybrid post-quantum group with ML-KEM-1024: P-384 with ML-KEM-1024. */
+    public static final String HYBRID_1024 = "SecP384r1MLKEM1024";
+    /** {@link #HYBRID_1024}'s codepoint in the same registry. */
+    private static final int HYBRID_1024_CODEPOINT = 0x11ED;
 
     private TlsSettings() {
     }
 
     /** The key exchange groups a context offers. */
     public enum Groups {
-        /** OpenSSL's own defaults (OpenSSL 3.5 and later), with the hybrid wherever a provider has it. */
-        OPENSSL_DEFAULT,
+        /**
+         * The hybrids the self-tests proved, then OpenSSL 3.5's default elliptic curves ({@link #AFTER_HYBRIDS}), for
+         * servers without a hybrid. The key shares are {@link #HYBRID}'s, where it is proved, and X25519's:
+         * {@link #HYBRID_1024}'s is larger than one TCP segment, and a server that takes it asks for it.
+         */
+        HYBRID_FIRST,
         /** The elliptic curves of {@link #CURVES} that the loaded providers have, in that order: no hybrid. */
         CURVES,
-        /** The hybrid {@link #HYBRID} alone: a server without it is refused. */
-        HYBRID_ONLY
+        /** The hybrids the self-tests proved, alone, {@link #HYBRID} first: a server with neither is refused. */
+        HYBRID_ONLY,
+        /** {@link #HYBRID_1024} alone: a server without it is refused. */
+        ML_KEM_1024_ONLY
     }
 
     /**
      * Sets the TLS 1.3 cipher suites, the TLS 1.2 ciphers and the key exchange groups on {@code ctx}. Which groups is
-     * the caller's choice, made once by the self-tests ({@code Capability.HYBRID_TLS}), never by what OpenSSL happens
-     * to accept here.
+     * the caller's choice, made once by the self-tests ({@code Capability.HYBRID_TLS} and
+     * {@code Capability.HYBRID_TLS_ML_KEM_1024}), never by what OpenSSL happens to accept here.
      *
-     * @param ssl    the binding
-     * @param ctx    an {@code SSL_CTX}
-     * @param groups the key exchange groups to offer
+     * @param ssl     the binding
+     * @param ctx     an {@code SSL_CTX}
+     * @param groups  the key exchange groups to offer
+     * @param hybrids for {@link Groups#HYBRID_FIRST} and {@link Groups#HYBRID_ONLY}, the hybrids the self-tests
+     *                proved, {@link #HYBRID} first; at least one
      * @throws SafeBuffersException if OpenSSL refuses one of them
      */
-    public static void apply(OpenSsl ssl, MemorySegment ctx, Groups groups) {
+    public static void apply(OpenSsl ssl, MemorySegment ctx, Groups groups, List<String> hybrids) {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment suites = arena.allocateFrom(TLS13_SUITES);
             check(ssl, call(() -> (int) ssl.ctxSetCiphersuites.invokeExact(ctx, suites)) == 1,
                     "the TLS 1.3 cipher suites");
             MemorySegment ciphers = arena.allocateFrom(TLS12_CIPHERS);
             check(ssl, call(() -> (int) ssl.ctxSetCipherList.invokeExact(ctx, ciphers)) == 1, "the TLS 1.2 ciphers");
-            if (groups == Groups.OPENSSL_DEFAULT) {
-                check(ssl, setGroups(ssl, ctx, arena, DEFAULT_GROUPS), "OpenSSL's default key exchange groups");
-            } else if (groups == Groups.HYBRID_ONLY) {
-                check(ssl, setGroups(ssl, ctx, arena, HYBRID), "the key exchange group " + HYBRID);
+            if (groups == Groups.HYBRID_FIRST || groups == Groups.HYBRID_ONLY) {
+                if (hybrids.isEmpty()) {
+                    throw new IllegalArgumentException("No hybrid to offer");
+                }
+                String list = hybrids.stream().map(group -> group.equals(HYBRID) ? "*" + group : group)
+                        .collect(Collectors.joining(":")) + (groups == Groups.HYBRID_FIRST ? AFTER_HYBRIDS : "");
+                check(ssl, setGroups(ssl, ctx, arena, list), "the key exchange groups " + list);
+            } else if (groups == Groups.ML_KEM_1024_ONLY) {
+                check(ssl, setGroups(ssl, ctx, arena, HYBRID_1024), "the key exchange group " + HYBRID_1024);
             } else if (!setGroups(ssl, ctx, arena, CURVES)) {
                 // One curve the loaded providers lack fails the whole list: keep those they have, in the same order.
                 String available = Arrays.stream(CURVES.split(":"))
@@ -105,14 +123,14 @@ public final class TlsSettings {
     public static void selfTest() {
         OpenSsl ssl = OpenSsl.get();
         withContext(ssl, ctx -> {
-            apply(ssl, ctx, Groups.CURVES);
+            apply(ssl, ctx, Groups.CURVES, List.of());
             return null;
         });
     }
 
     /**
-     * Proves that a context can offer the hybrid X25519MLKEM768 ({@link Groups#OPENSSL_DEFAULT}): OpenSSL takes the
-     * settings with its default groups, whose syntax is OpenSSL 3.5's, and with the hybrid alone
+     * Proves that a context can offer the hybrid X25519MLKEM768: OpenSSL takes the settings with it before the
+     * elliptic curves ({@link Groups#HYBRID_FIRST}), whose syntax is OpenSSL 3.5's, and alone
      * ({@link Groups#HYBRID_ONLY}), so a provider has it as a TLS group; and a round trip of its key encapsulation gives
      * both sides the same secret.
      *
@@ -121,11 +139,29 @@ public final class TlsSettings {
     public static void hybridSelfTest() {
         OpenSsl ssl = OpenSsl.get();
         withContext(ssl, ctx -> {
-            apply(ssl, ctx, Groups.OPENSSL_DEFAULT);
-            apply(ssl, ctx, Groups.HYBRID_ONLY);
+            apply(ssl, ctx, Groups.HYBRID_FIRST, List.of(HYBRID));
+            apply(ssl, ctx, Groups.HYBRID_ONLY, List.of(HYBRID));
             return null;
         });
-        encapsulation(ssl);
+        encapsulation(ssl, HYBRID);
+    }
+
+    /**
+     * Proves that a context can offer the hybrid SecP384r1MLKEM1024: OpenSSL takes the settings with it alone
+     * ({@link Groups#ML_KEM_1024_ONLY}) and before the elliptic curves ({@link Groups#HYBRID_FIRST}), so a provider has
+     * it as a TLS group; and a round trip of its key encapsulation gives both sides the same secret. Independent of
+     * {@link #hybridSelfTest()}: a platform may have either hybrid without the other.
+     *
+     * @throws SafeBuffersException if one of them fails
+     */
+    public static void hybrid1024SelfTest() {
+        OpenSsl ssl = OpenSsl.get();
+        withContext(ssl, ctx -> {
+            apply(ssl, ctx, Groups.ML_KEM_1024_ONLY, List.of());
+            apply(ssl, ctx, Groups.HYBRID_FIRST, List.of(HYBRID_1024));
+            return null;
+        });
+        encapsulation(ssl, HYBRID_1024);
     }
 
     /**
@@ -133,8 +169,8 @@ public final class TlsSettings {
      *
      * @param ssl     the binding
      * @param session an {@code SSL} whose handshake is done
-     * @return OpenSSL's short name of the group, {@link #HYBRID} for the hybrid, or its codepoint for a group OpenSSL
-     * has no name for; {@code "none"} if no group was negotiated
+     * @return OpenSSL's short name of the group, {@link #HYBRID} or {@link #HYBRID_1024} for a hybrid, or its codepoint
+     * for a group OpenSSL has no name for; {@code "none"} if no group was negotiated
      */
     @SuppressWarnings("restricted")
     public static String negotiatedGroup(OpenSsl ssl, MemorySegment session) {
@@ -145,28 +181,33 @@ public final class TlsSettings {
         }
         if ((group & OpenSsl.TLSEXT_NID_UNKNOWN) != 0) {
             int codepoint = (int) (group & 0xFFFF);
-            return codepoint == HYBRID_CODEPOINT ? HYBRID : String.format("group 0x%04x", codepoint);
+            return switch (codepoint) {
+                case HYBRID_CODEPOINT -> HYBRID;
+                case HYBRID_1024_CODEPOINT -> HYBRID_1024;
+                default -> String.format("group 0x%04x", codepoint);
+            };
         }
         int nid = (int) group;
         MemorySegment name = call(() -> (MemorySegment) ssl.objNid2sn.invokeExact(nid));
         return name.equals(MemorySegment.NULL) ? "NID " + nid : name.reinterpret(Long.MAX_VALUE).getString(0);
     }
 
-    /** A key pair of the hybrid, and its encapsulation and decapsulation, which must agree. */
-    private static void encapsulation(OpenSsl ssl) {
+    /** A key pair of the hybrid {@code group}, and its encapsulation and decapsulation, which must agree. */
+    private static void encapsulation(OpenSsl ssl, String group) {
         MemorySegment pkey = MemorySegment.NULL;
         MemorySegment encapsulating = MemorySegment.NULL;
         MemorySegment decapsulating = MemorySegment.NULL;
         try (Arena arena = Arena.ofConfined()) {
             ssl.clearErrors();
-            MemorySegment name = arena.allocateFrom(HYBRID);
+            MemorySegment name = arena.allocateFrom(group);
             MemorySegment keygen = call(() -> (MemorySegment) ssl.pkeyCtxNewFromName.invokeExact(MemorySegment.NULL,
                     name, MemorySegment.NULL));
-            kemCheck(ssl, !keygen.equals(MemorySegment.NULL), "has no key management");
+            kemCheck(ssl, group, !keygen.equals(MemorySegment.NULL), "has no key management");
             try {
-                kemCheck(ssl, call(() -> (int) ssl.pkeyKeygenInit.invokeExact(keygen)) == 1, "cannot start a key");
+                kemCheck(ssl, group, call(() -> (int) ssl.pkeyKeygenInit.invokeExact(keygen)) == 1,
+                        "cannot start a key");
                 MemorySegment slot = arena.allocate(ADDRESS);
-                kemCheck(ssl, call(() -> (int) ssl.pkeyGenerate.invokeExact(keygen, slot)) == 1,
+                kemCheck(ssl, group, call(() -> (int) ssl.pkeyGenerate.invokeExact(keygen, slot)) == 1,
                         "cannot generate a key");
                 pkey = slot.get(ADDRESS, 0);
             } finally {
@@ -182,26 +223,27 @@ public final class TlsSettings {
                     MemorySegment.NULL));
             MemorySegment encaps = encapsulating;
             MemorySegment decaps = decapsulating;
-            kemCheck(ssl, !encaps.equals(MemorySegment.NULL) && !decaps.equals(MemorySegment.NULL),
+            kemCheck(ssl, group, !encaps.equals(MemorySegment.NULL) && !decaps.equals(MemorySegment.NULL),
                     "has no context for its key");
-            kemCheck(ssl, call(() -> (int) ssl.pkeyEncapsulateInit.invokeExact(encaps, MemorySegment.NULL)) == 1
+            kemCheck(ssl, group,
+                    call(() -> (int) ssl.pkeyEncapsulateInit.invokeExact(encaps, MemorySegment.NULL)) == 1
                     && call(() -> (int) ssl.pkeyDecapsulateInit.invokeExact(decaps, MemorySegment.NULL)) == 1,
                     "cannot start an encapsulation");
             MemorySegment wrappedLength = arena.allocate(JAVA_LONG);
             MemorySegment secretLength = arena.allocate(JAVA_LONG);
-            kemCheck(ssl, call(() -> (int) ssl.pkeyEncapsulate.invokeExact(encaps, MemorySegment.NULL, wrappedLength,
-                    MemorySegment.NULL, secretLength)) == 1, "gives no sizes");
+            kemCheck(ssl, group, call(() -> (int) ssl.pkeyEncapsulate.invokeExact(encaps, MemorySegment.NULL,
+                    wrappedLength, MemorySegment.NULL, secretLength)) == 1, "gives no sizes");
             MemorySegment wrapped = arena.allocate(wrappedLength.get(JAVA_LONG, 0));
             MemorySegment sent = arena.allocate(secretLength.get(JAVA_LONG, 0));
             MemorySegment received = arena.allocate(secretLength.get(JAVA_LONG, 0));
             MemorySegment receivedLength = arena.allocateFrom(JAVA_LONG, received.byteSize());
             try {
-                kemCheck(ssl, call(() -> (int) ssl.pkeyEncapsulate.invokeExact(encaps, wrapped, wrappedLength, sent,
-                        secretLength)) == 1, "cannot encapsulate");
+                kemCheck(ssl, group, call(() -> (int) ssl.pkeyEncapsulate.invokeExact(encaps, wrapped, wrappedLength,
+                        sent, secretLength)) == 1, "cannot encapsulate");
                 long length = wrappedLength.get(JAVA_LONG, 0);
-                kemCheck(ssl, call(() -> (int) ssl.pkeyDecapsulate.invokeExact(decaps, received, receivedLength,
-                        wrapped, length)) == 1, "cannot decapsulate");
-                kemCheck(ssl, secretLength.get(JAVA_LONG, 0) == receivedLength.get(JAVA_LONG, 0)
+                kemCheck(ssl, group, call(() -> (int) ssl.pkeyDecapsulate.invokeExact(decaps, received,
+                        receivedLength, wrapped, length)) == 1, "cannot decapsulate");
+                kemCheck(ssl, group, secretLength.get(JAVA_LONG, 0) == receivedLength.get(JAVA_LONG, 0)
                         && sent.asSlice(0, secretLength.get(JAVA_LONG, 0)).mismatch(
                         received.asSlice(0, receivedLength.get(JAVA_LONG, 0))) == -1,
                         "gives the two sides different secrets");
@@ -232,9 +274,9 @@ public final class TlsSettings {
         }
     }
 
-    private static void kemCheck(OpenSsl ssl, boolean ok, String what) {
+    private static void kemCheck(OpenSsl ssl, String group, boolean ok, String what) {
         if (!ok) {
-            throw new SafeBuffersException(HYBRID + "'s key encapsulation " + what + ": " + ssl.errors());
+            throw new SafeBuffersException(group + "'s key encapsulation " + what + ": " + ssl.errors());
         }
     }
 

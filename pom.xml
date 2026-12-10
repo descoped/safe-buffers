@@ -6,7 +6,7 @@
     <!-- Parent and aggregator of every module. All modules share this version and are released together. -->
     <groupId>io.descoped.safe</groupId>
     <artifactId>safe-buffers-project</artifactId>
-    <version>0.2.1-SNAPSHOT</version>
+    <version>0.3.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <name>Safe Buffers Project</name>
