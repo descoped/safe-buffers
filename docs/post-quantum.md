@@ -47,8 +47,8 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
   X25519. A key from it stays secret as long as either of the two holds. The capability is proved at startup: the
   library's TLS settings must be accepted with the group, and an X25519MLKEM768 key must encapsulate and decapsulate
   the same secret. A test pins it: where the capability is available, a server that accepts only X25519MLKEM768
-  completes the handshake, and CI runs it with OpenSSL 3.5. Classical groups are offered as well, for servers without it, and the server chooses.
-  The library sets the groups itself, so a system's OpenSSL configuration (`openssl.cnf`, a distribution's crypto
+  completes the handshake, and CI runs it with OpenSSL 3.5. Classical groups are offered as well, for servers
+  without it, and the server chooses. The library sets the groups itself, so a system's OpenSSL configuration (`openssl.cnf`, a distribution's crypto
   policy) does not remove it. `TlsContext.Version.TLS_1_3` refuses servers that speak only TLS 1.2, which has no
   hybrid key exchange.
 - **256-bit keys first in TLS.** `TlsSession` offers AES-256-GCM and ChaCha20-Poly1305 before AES-128-GCM. A

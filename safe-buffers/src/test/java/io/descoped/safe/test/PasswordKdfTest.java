@@ -148,11 +148,13 @@ class PasswordKdfTest {
         }
         String why = assertThrows(SafeBuffersException.class, () -> Capability.require(Capability.ARGON2ID))
                 .getMessage();
-        assertTrue(why.startsWith("Argon2id "), why);
+        assertTrue(why.startsWith("Argon2id needs OpenSSL 3.2 or later; this is OpenSSL 3.")
+                || why.startsWith("Argon2id is not available in OpenSSL 3."), why);
         try (Secret password = password("probe")) {
-            SafeBuffersException refused = assertThrows(SafeBuffersException.class, () -> Argon2id.derive(memory,
-                    password, heap(new byte[16]), new Argon2id.Parameters(Argon2id.Parameters.MIN_MEMORY_KIB, 2, 1),
-                    16));
+            MemorySegment salt = heap(new byte[16]);
+            Argon2id.Parameters parameters = new Argon2id.Parameters(Argon2id.Parameters.MIN_MEMORY_KIB, 2, 1);
+            SafeBuffersException refused = assertThrows(SafeBuffersException.class,
+                    () -> Argon2id.derive(memory, password, salt, parameters, 16));
             assertEquals(why, refused.getMessage());
         }
         return false;

@@ -346,15 +346,16 @@ The callbacks are a `Function` and a `Consumer`, so the loops around the session
   renegotiation, no compression.
 - The key exchange is ECDHE: X25519, P-256, X448, P-521 and P-384. Where `Capability.HYBRID_TLS` is available
   (OpenSSL 3.5 or later), TLS 1.3 also offers the hybrid post-quantum X25519MLKEM768, in OpenSSL's own order
-  ([Post-quantum security](post-quantum.md)); an application that must have it requires it at startup. Finite-field DHE is not offered: every TLS 1.3 server must support P-256, and in
-  this library's tests some TLS 1.3 handshakes over it with the JDK's server failed (up to 8 in 1,000), while none
-  over an elliptic curve did.
+  ([Post-quantum security](post-quantum.md)); an application that must have it requires it at startup.
+  Finite-field DHE is not offered: every TLS 1.3 server must support P-256, and in this library's tests some TLS 1.3
+  handshakes over it with the JDK's server failed (up to 8 in 1,000), while none over an elliptic curve did.
 - **The same on every platform.** The library sets the versions, the ciphers and the groups, and an OpenSSL
   security level of at least 2 (112 bits: RSA keys of 2048 bits or more, no SHA-1 signatures). The system's OpenSSL
   configuration (`openssl.cnf`, a distribution's crypto policy) does not change the ciphers or the groups, and can
   only raise the security level, not lower it. That is on purpose: a connection gets the same protection, the
-  hybrid key exchange included, wherever it runs, and an administrator cannot narrow its ciphers or groups. On
-  OpenSSL 3.0 to 3.4, a curve that the loaded providers lack is left out.
+  hybrid key exchange included, wherever it runs, and an administrator cannot narrow its ciphers or groups. Where
+  `Capability.HYBRID_TLS` is not available, the groups are those five curves, and one that the loaded providers lack
+  is left out.
 - **Tested against the JDK's TLS** on JDK 25 and the newest JDK, with OpenSSL 3.0 and 3.5: every cipher suite, group
   and kind of server certificate (P-256, P-384, RSA, Ed25519) that the client offers reaches a JDK server that takes
   only that one, and the JDK's CBC and finite-field DHE suites, which the client does not offer, are refused.
@@ -439,11 +440,11 @@ try (Secret text = memory.read(channel, 64);                                // t
 
 Every failure of the memory, the OpenSSL binding, the cryptography or TLS setup is a `SafeBuffersException`
 (unchecked): no native access, an unsupported platform, memory that cannot be mapped or locked, OpenSSL 3 not found,
-a `Capability` the platform's OpenSSL does not have, or an operation OpenSSL refused. An argument the library refuses (a heap segment where native memory is needed, a
-key or a parameter of the wrong size or kind, a malformed input) is an `IllegalArgumentException`, and a closed
-object, or a nonce used twice, an `IllegalStateException`. Reading a channel can throw the channel's `IOException`.
-TLS failures on a connection are `javax.net.ssl.SSLException`s, a failed handshake an `SSLHandshakeException`. No
-message holds a secret value.
+a `Capability` the platform's OpenSSL does not have, or an operation OpenSSL refused. An argument the library refuses
+(a heap segment where native memory is needed, a key or a parameter of the wrong size or kind, a malformed input) is
+an `IllegalArgumentException`, and a closed object, or a nonce used twice, an `IllegalStateException`. Reading a
+channel can throw the channel's `IOException`. TLS failures on a connection are `javax.net.ssl.SSLException`s, a
+failed handshake an `SSLHandshakeException`. No message holds a secret value.
 
 ## Testing with the canary harness
 

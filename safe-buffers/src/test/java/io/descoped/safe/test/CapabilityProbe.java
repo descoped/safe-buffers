@@ -19,7 +19,7 @@ public final class CapabilityProbe {
     private CapabilityProbe() {
     }
 
-    public static void main(String[] args) {
+    public static void main() {
         System.out.println("AVAILABLE " + Capability.available());
         try {
             Capability.require(Capability.values());
@@ -33,7 +33,7 @@ public final class CapabilityProbe {
         } catch (SafeBuffersException e) {
             System.out.println("SHA-256 REFUSED " + e.getMessage());
         }
-        try (TlsContext _ = TlsContext.create(null)) {
+        try (var _ = TlsContext.create(null)) {
             System.out.println("TLS DONE");
         } catch (SafeBuffersException e) {
             System.out.println("TLS REFUSED " + e.getMessage());

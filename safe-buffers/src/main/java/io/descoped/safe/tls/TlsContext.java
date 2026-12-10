@@ -136,7 +136,8 @@ public final class TlsContext implements AutoCloseable {
             long options = OpenSsl.SSL_OP_CLEANSE_PLAINTEXT | OpenSsl.SSL_OP_NO_COMPRESSION
                     | OpenSsl.SSL_OP_NO_RENEGOTIATION;
             call(() -> (long) ssl.ctxSetOptions.invokeExact(ctx, options));
-            TlsSettings.apply(ssl, ctx);
+            TlsSettings.apply(ssl, ctx, Capability.HYBRID_TLS.isAvailable() ? TlsSettings.Groups.OPENSSL_DEFAULT
+                    : TlsSettings.Groups.CURVES);
             call(() -> {
                 ssl.ctxSetVerify.invokeExact(ctx, OpenSsl.SSL_VERIFY_PEER, MemorySegment.NULL);
                 return null;

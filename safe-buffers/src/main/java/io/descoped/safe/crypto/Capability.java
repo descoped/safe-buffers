@@ -83,9 +83,68 @@ public enum Capability {
     private record Unavailable(String reason, @Nullable Throwable cause, boolean unexpected) {
     }
 
-    /** The self-tests' results, made on first use. */
+    /**
+     * The self-tests' results, made on first use. Nothing a self-test or loading OpenSSL throws escapes, short of the
+     * JVM's own errors: this class must initialise, or every later operation would fail with a
+     * {@link NoClassDefFoundError} instead of the reason.
+     */
     private static final class Results {
-        static final Map<Capability, Unavailable> UNAVAILABLE = runSelfTests();
+        static final Map<Capability, Unavailable> UNAVAILABLE = run();
+
+        private Results() {
+        }
+
+        private static Map<Capability, Unavailable> run() {
+            Map<Capability, Unavailable> unavailable = new EnumMap<>(Capability.class);
+            OpenSsl ssl;
+            try {
+                ssl = OpenSsl.get();
+            } catch (RuntimeException | LinkageError e) {
+                String reason = e instanceof SafeBuffersException ? e.getMessage()
+                        : "OpenSSL 3 could not be loaded: " + e;
+                for (Capability capability : values()) {
+                    unavailable.put(capability, new Unavailable(reason, e, true));
+                }
+                LOG.log(System.Logger.Level.WARNING, "No cryptography and no TLS: " + reason);
+                return Collections.unmodifiableMap(unavailable);
+            }
+            ScopedValue.where(SELF_TESTING, Boolean.TRUE).run(() -> {
+                for (Capability capability : values()) {
+                    try {
+                        capability.selfTest.run();
+                    } catch (RuntimeException | LinkageError e) {
+                        unavailable.put(capability, capability.unavailable(ssl, e));
+                    } finally {
+                        ssl.clearErrors();
+                    }
+                }
+            });
+            log(ssl, unavailable);
+            return Collections.unmodifiableMap(unavailable);
+        }
+
+        private static void log(OpenSsl ssl, Map<Capability, Unavailable> unavailable) {
+            StringBuilder info = new StringBuilder("OpenSSL ").append(ssl.versionText()).append(": available ")
+                    .append(EnumSet.complementOf(unavailable.isEmpty() ? EnumSet.noneOf(Capability.class)
+                            : EnumSet.copyOf(unavailable.keySet())));
+            String expected = describe(unavailable, false);
+            if (!expected.isEmpty()) {
+                info.append("; not available: ").append(expected);
+            }
+            LOG.log(System.Logger.Level.INFO, info.toString());
+            String unexpected = describe(unavailable, true);
+            if (!unexpected.isEmpty()) {
+                LOG.log(System.Logger.Level.WARNING, "Not available although OpenSSL " + ssl.versionText()
+                        + " should have it: " + unexpected);
+            }
+        }
+
+        private static String describe(Map<Capability, Unavailable> unavailable, boolean unexpected) {
+            return unavailable.entrySet().stream()
+                    .filter(entry -> entry.getValue().unexpected() == unexpected)
+                    .map(entry -> entry.getKey() + " (" + entry.getValue().reason() + ")")
+                    .collect(Collectors.joining(", "));
+        }
     }
 
     /**
@@ -138,65 +197,13 @@ public enum Capability {
         require(this);
     }
 
-    // ------------------------------------------------------------------------------------------------ Self-tests
-
-    private static Map<Capability, Unavailable> runSelfTests() {
-        Map<Capability, Unavailable> unavailable = new EnumMap<>(Capability.class);
-        OpenSsl ssl;
-        try {
-            ssl = OpenSsl.get();
-        } catch (SafeBuffersException e) {
-            for (Capability capability : values()) {
-                unavailable.put(capability, new Unavailable(e.getMessage(), e, true));
-            }
-            LOG.log(System.Logger.Level.WARNING, "No cryptography and no TLS: " + e.getMessage());
-            return Collections.unmodifiableMap(unavailable);
-        }
-        ScopedValue.where(SELF_TESTING, Boolean.TRUE).run(() -> {
-            for (Capability capability : values()) {
-                try {
-                    capability.selfTest.run();
-                } catch (RuntimeException e) {
-                    unavailable.put(capability, capability.unavailable(ssl, e));
-                } finally {
-                    ssl.clearErrors();
-                }
-            }
-        });
-        log(ssl, unavailable);
-        return Collections.unmodifiableMap(unavailable);
-    }
-
     /** Why the self-test failed: an OpenSSL older than the capability needs, or one that should have it. */
-    private Unavailable unavailable(OpenSsl ssl, RuntimeException e) {
+    private Unavailable unavailable(OpenSsl ssl, Throwable e) {
         if (Long.compareUnsigned(ssl.version, minimum) < 0) {
             return new Unavailable(label + " needs OpenSSL " + (minimum >>> 28 & 0xF) + "." + (minimum >>> 20 & 0xFF)
                     + " or later; this is OpenSSL " + ssl.versionText(), e, false);
         }
         return new Unavailable(label + " is not available in OpenSSL " + ssl.versionText() + ": " + e.getMessage(),
                 e, true);
-    }
-
-    private static void log(OpenSsl ssl, Map<Capability, Unavailable> unavailable) {
-        StringBuilder info = new StringBuilder("OpenSSL ").append(ssl.versionText()).append(": available ")
-                .append(EnumSet.complementOf(unavailable.isEmpty() ? EnumSet.noneOf(Capability.class)
-                        : EnumSet.copyOf(unavailable.keySet())));
-        String expected = describe(unavailable, false);
-        if (!expected.isEmpty()) {
-            info.append("; not available: ").append(expected);
-        }
-        LOG.log(System.Logger.Level.INFO, info.toString());
-        String unexpected = describe(unavailable, true);
-        if (!unexpected.isEmpty()) {
-            LOG.log(System.Logger.Level.WARNING, "Not available although OpenSSL " + ssl.versionText()
-                    + " should have it: " + unexpected);
-        }
-    }
-
-    private static String describe(Map<Capability, Unavailable> unavailable, boolean unexpected) {
-        return unavailable.entrySet().stream()
-                .filter(entry -> entry.getValue().unexpected() == unexpected)
-                .map(entry -> entry.getKey() + " (" + entry.getValue().reason() + ")")
-                .collect(Collectors.joining(", "));
     }
 }

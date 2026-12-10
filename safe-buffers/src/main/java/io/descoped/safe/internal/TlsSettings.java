@@ -46,32 +46,32 @@ public final class TlsSettings {
     }
 
     /**
-     * Sets the TLS 1.3 cipher suites, the TLS 1.2 ciphers and the key exchange groups on {@code ctx}.
+     * Sets the TLS 1.3 cipher suites, the TLS 1.2 ciphers and the key exchange groups on {@code ctx}. Which groups is
+     * the caller's choice, made once by the self-tests ({@code Capability.HYBRID_TLS}), never by what OpenSSL happens
+     * to accept here.
      *
-     * @param ssl the binding
-     * @param ctx an {@code SSL_CTX}
-     * @return the groups set
+     * @param ssl    the binding
+     * @param ctx    an {@code SSL_CTX}
+     * @param groups the key exchange groups to offer
      * @throws SafeBuffersException if OpenSSL refuses one of them
      */
-    public static Groups apply(OpenSsl ssl, MemorySegment ctx) {
+    public static void apply(OpenSsl ssl, MemorySegment ctx, Groups groups) {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment suites = arena.allocateFrom(TLS13_SUITES);
             check(ssl, call(() -> (int) ssl.ctxSetCiphersuites.invokeExact(ctx, suites)) == 1,
                     "the TLS 1.3 cipher suites");
             MemorySegment ciphers = arena.allocateFrom(TLS12_CIPHERS);
             check(ssl, call(() -> (int) ssl.ctxSetCipherList.invokeExact(ctx, ciphers)) == 1, "the TLS 1.2 ciphers");
-            if (setGroups(ssl, ctx, arena, DEFAULT_GROUPS)) {
-                return Groups.OPENSSL_DEFAULT;
-            }
-            // One curve the loaded providers lack fails the whole list: keep the curves they have, in the same order.
-            if (!setGroups(ssl, ctx, arena, CURVES)) {
+            if (groups == Groups.OPENSSL_DEFAULT) {
+                check(ssl, setGroups(ssl, ctx, arena, DEFAULT_GROUPS), "OpenSSL's default key exchange groups");
+            } else if (!setGroups(ssl, ctx, arena, CURVES)) {
+                // One curve the loaded providers lack fails the whole list: keep those they have, in the same order.
                 String available = Arrays.stream(CURVES.split(":"))
                         .filter(group -> setGroups(ssl, ctx, arena, group))
                         .collect(Collectors.joining(":"));
                 check(ssl, !available.isEmpty() && setGroups(ssl, ctx, arena, available), "the key exchange groups");
             }
             ssl.clearErrors();
-            return Groups.CURVES;
         }
     }
 
@@ -90,28 +90,30 @@ public final class TlsSettings {
     // ------------------------------------------------------------------------------------------------ Self-tests
 
     /**
-     * Proves that OpenSSL takes the settings: a client context with them.
+     * Proves that OpenSSL takes the settings with the elliptic curves ({@link Groups#CURVES}): a client context with
+     * them.
      *
      * @throws SafeBuffersException if it does not
      */
     public static void selfTest() {
         OpenSsl ssl = OpenSsl.get();
-        withContext(ssl, ctx -> apply(ssl, ctx));
+        withContext(ssl, ctx -> {
+            apply(ssl, ctx, Groups.CURVES);
+            return null;
+        });
     }
 
     /**
-     * Proves that a context offers the hybrid X25519MLKEM768: OpenSSL takes its default groups, a provider has the
-     * hybrid as a TLS group, and a round trip of its key encapsulation gives both sides the same secret.
+     * Proves that a context can offer the hybrid X25519MLKEM768 ({@link Groups#OPENSSL_DEFAULT}): OpenSSL takes the
+     * settings with its default groups, whose syntax is OpenSSL 3.5's, a provider has the hybrid as a TLS group, and a
+     * round trip of its key encapsulation gives both sides the same secret.
      *
      * @throws SafeBuffersException if one of them fails
      */
     public static void hybridSelfTest() {
         OpenSsl ssl = OpenSsl.get();
         withContext(ssl, ctx -> {
-            if (apply(ssl, ctx) != Groups.OPENSSL_DEFAULT) {
-                throw new SafeBuffersException("OpenSSL refuses the list of its own default key exchange groups,"
-                        + " whose syntax is OpenSSL 3.5's");
-            }
+            apply(ssl, ctx, Groups.OPENSSL_DEFAULT);
             try (Arena arena = Arena.ofConfined()) {
                 check(ssl, setGroups(ssl, ctx, arena, HYBRID), "the group " + HYBRID);
             }

@@ -26,6 +26,8 @@ under "Breaking" in its release, with what to do ([versions](https://github.com/
   that is new enough but lacks an algorithm (for example, one whose configuration loads no provider with it) is
   refused at once, not partway through. Nothing falls back to a weaker algorithm. Argon2id's refusal on OpenSSL 3.0
   and 3.1 is the same message as before.
+- A TLS context offers the hybrid X25519MLKEM768 only where `HYBRID_TLS` is available; elsewhere its key exchange
+  groups are the five elliptic curves, as on OpenSSL 3.0 to 3.4.
 - On Linux, when no OpenSSL 3 is found, the message says that OpenSSL 4 (`libssl.so.4`) is not supported by this
   version.
 

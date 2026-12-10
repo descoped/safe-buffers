@@ -73,11 +73,11 @@ class CapabilityTest {
                 reasons.add(reason);
             }
         }
+        Capability[] every = Capability.values();
         if (reasons.isEmpty()) {
-            Capability.require(Capability.values());
+            Capability.require(every);
         } else {
-            String all = assertThrows(SafeBuffersException.class, () -> Capability.require(Capability.values()))
-                    .getMessage();
+            String all = assertThrows(SafeBuffersException.class, () -> Capability.require(every)).getMessage();
             assertEquals(String.join("; ", reasons), all, "every reason, in order");
         }
     }
