@@ -56,7 +56,7 @@ jobs:
     timeout-minutes: 20
     env:
       # Ubuntu 24.04's OpenSSL 3.0: no Argon2id (3.2) and no hybrid post-quantum key exchange (3.5).
-      SAFE_BUFFERS_EXPECT_CAPABILITIES: RANDOM,SHA_256,AES_256_GCM,PBKDF2,RSA,EC_P256,ED25519,TLS
+      SAFE_BUFFERS_EXPECT_CAPABILITIES: RANDOM,SHA_256,AES_256_GCM,PBKDF2,RSA,EC_P256,EC_P384,ED25519,TLS
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -87,7 +87,7 @@ jobs:
     env:
       # Coverage and SonarCloud: for pushes and pull requests from this repository (a fork's gets no secrets).
       ANALYSE: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
-      SAFE_BUFFERS_EXPECT_CAPABILITIES: RANDOM,SHA_256,AES_256_GCM,PBKDF2,ARGON2ID,RSA,EC_P256,ED25519,ML_DSA,TLS,HYBRID_TLS,HYBRID_TLS_ML_KEM_1024
+      SAFE_BUFFERS_EXPECT_CAPABILITIES: RANDOM,SHA_256,AES_256_GCM,PBKDF2,ARGON2ID,RSA,EC_P256,EC_P384,ED25519,ML_DSA,TLS,HYBRID_TLS,HYBRID_TLS_ML_KEM_1024
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -136,7 +136,7 @@ jobs:
     container:
       image: maven:3-eclipse-temurin-27-resolute
     env:
-      SAFE_BUFFERS_EXPECT_CAPABILITIES: RANDOM,SHA_256,AES_256_GCM,PBKDF2,ARGON2ID,RSA,EC_P256,ED25519,ML_DSA,TLS,HYBRID_TLS,HYBRID_TLS_ML_KEM_1024
+      SAFE_BUFFERS_EXPECT_CAPABILITIES: RANDOM,SHA_256,AES_256_GCM,PBKDF2,ARGON2ID,RSA,EC_P256,EC_P384,ED25519,ML_DSA,TLS,HYBRID_TLS,HYBRID_TLS_ML_KEM_1024
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

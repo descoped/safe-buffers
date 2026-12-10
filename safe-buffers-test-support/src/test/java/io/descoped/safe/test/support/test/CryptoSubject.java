@@ -26,9 +26,10 @@ import java.util.Map;
  * The subject {@link CryptoCanaryTest} runs in a child JVM: {@code <canary file> <dump file> <mode>}. It reads the
  * canary into guarded memory and hands it only to one cryptographic operation, as the plaintext, the key or the
  * password; the heap is dumped after the operation. The XAES-256-GCM modes print the nonce, which is not secret. The
- * signing modes ({@link SigningSubject}) make the canary's first 32 bytes a private key, read as PKCS#8, PEM or a JWK,
- * and sign with it; {@code sign-rsa} reads the test's RSA key, PKCS#8 DER or a JWK, from a second file, and
- * {@code jsse-rsa} reads it from a directory with its certificate, for mutual TLS ({@link JsseSubject}).
+ * signing modes ({@link SigningSubject}) make the canary's first 32 bytes a private key (for P-384, all 48), read as
+ * PKCS#8, PEM or a JWK, and sign with it; {@code sign-rsa} reads the test's RSA key, PKCS#8 DER or a JWK, from a
+ * second file, and {@code jsse-rsa} reads it from a directory with its certificate, for mutual TLS
+ * ({@link JsseSubject}).
  */
 public final class CryptoSubject {
 
@@ -101,8 +102,8 @@ public final class CryptoSubject {
                         System.out.println("DERIVED " + key.length());
                     }
                 }
-                case "sign-ed25519", "sign-ec", "sign-pem", "sign-jwk-ed25519", "sign-jwk-ec", "sign-ml-dsa",
-                     "sign-jwk-ml-dsa" ->
+                case "sign-ed25519", "sign-ec", "sign-pem", "sign-jwk-ed25519", "sign-jwk-ec", "sign-ec384",
+                     "sign-jwk-ec384", "sign-ml-dsa", "sign-jwk-ml-dsa" ->
                         System.out.println("SIGNED " + SigningSubject.sign(memory, canary, mode));
                 case "sign-rsa" -> {
                     // The key is the test's RSA key, in a second file: its private values are what the dump must lack

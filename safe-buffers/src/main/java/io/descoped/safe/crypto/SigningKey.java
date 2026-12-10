@@ -36,13 +36,13 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  * }
  * }</pre>
  *
- * <p>The keys are modern ones only, RSA of 2048 to 16384 bits, EC on P-256 and Ed25519, signing with PS256, ES256 and
- * EdDSA; RS256 is the one older signature, for peers that require it. Those are classical; ML-DSA (FIPS 204) is
- * post-quantum, in its three parameter sets, where the platform has {@link Capability#ML_DSA} (OpenSSL 3.5 or later).
- * The key is held as an OpenSSL {@code EVP_PKEY}, in OpenSSL's native memory: off the Java heap, and cleared by OpenSSL
- * when the key is freed, but not in guarded memory, so not locked against swapping nor kept out of a core dump. (This
- * class does not set up OpenSSL's secure heap: it is one per process, and OpenSSL then takes from it what other calls
- * need too, such as Argon2id's working memory, which would fail.)
+ * <p>The keys are modern ones only, RSA of 2048 to 16384 bits, EC on P-256 or P-384, and Ed25519, signing with PS256,
+ * ES256, ES384 and EdDSA; RS256 is the one older signature, for peers that require it. Those are classical; ML-DSA
+ * (FIPS 204) is post-quantum, in its three parameter sets, where the platform has {@link Capability#ML_DSA} (OpenSSL
+ * 3.5 or later). The key is held as an OpenSSL {@code EVP_PKEY}, in OpenSSL's native memory: off the Java heap, and
+ * cleared by OpenSSL when the key is freed, but not in guarded memory, so not locked against swapping nor kept out of
+ * a core dump. (This class does not set up OpenSSL's secure heap: it is one per process, and OpenSSL then takes from
+ * it what other calls need too, such as Argon2id's working memory, which would fail.)
  *
  * <p>A key is checked when it is read: its kind and size, and that its private and public halves belong together.
  * For RSA, that check also tests p and q for primality: a tenth of a second for a 4096-bit key, but some seconds for
@@ -62,6 +62,8 @@ public final class SigningKey implements AutoCloseable {
         RSA(List.of(SignatureAlgorithm.PS256, SignatureAlgorithm.RS256)),
         /** ECDSA on P-256: {@link SignatureAlgorithm#ES256}. */
         EC_P256(List.of(SignatureAlgorithm.ES256)),
+        /** ECDSA on P-384: {@link SignatureAlgorithm#ES384}. */
+        EC_P384(List.of(SignatureAlgorithm.ES384)),
         /** Ed25519: {@link SignatureAlgorithm#EDDSA}. */
         ED25519(List.of(SignatureAlgorithm.EDDSA)),
         /** ML-DSA-44 (FIPS 204): {@link SignatureAlgorithm#ML_DSA_44}. Post-quantum; {@link Capability#ML_DSA}. */
@@ -81,7 +83,7 @@ public final class SigningKey implements AutoCloseable {
         String openSslName() {
             return switch (this) {
                 case RSA -> "RSA";
-                case EC_P256 -> "EC";
+                case EC_P256, EC_P384 -> "EC";
                 case ED25519 -> "ED25519";
                 case ML_DSA_44 -> "ML-DSA-44";
                 case ML_DSA_65 -> "ML-DSA-65";
@@ -91,6 +93,15 @@ public final class SigningKey implements AutoCloseable {
 
         boolean isMlDsa() {
             return this == ML_DSA_44 || this == ML_DSA_65 || this == ML_DSA_87;
+        }
+
+        /** An EC key's curve by its NIST name, which OpenSSL takes; {@code null} for the other kinds. */
+        @Nullable String curve() {
+            return switch (this) {
+                case EC_P256 -> "P-256";
+                case EC_P384 -> "P-384";
+                default -> null;
+            };
         }
 
         /**
@@ -115,7 +126,9 @@ public final class SigningKey implements AutoCloseable {
     private static final int RSA_PKCS1_PADDING = 1;
     private static final int RSA_PKCS1_PSS_PADDING = 6;
     private static final int RSA_PSS_SALTLEN_DIGEST = -1;
-    private static final int FIELD = 32;
+    /** The size of a coordinate, and of ECDSA's r and s, on P-256 and on P-384, in bytes. */
+    private static final int P256_FIELD = 32;
+    private static final int P384_FIELD = 48;
     /** An OID of NIST's signature arc (2.16.840.1.101.3.4.3), before its last byte: 17 to 19 are ML-DSA's (RFC 9881). */
     private static final byte[] ML_DSA_OID = {0x06, 0x09, 0x60, (byte) 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03};
 
@@ -170,9 +183,10 @@ public final class SigningKey implements AutoCloseable {
      *
      * @param pkcs8 the key; it stays the caller's, to close
      * @return the key, to close when it is no longer needed
-     * @throws IllegalArgumentException if it is not such a key, or not RSA of 2048 to 16384 bits, EC on P-256, Ed25519
-     *                                  or ML-DSA, or its halves do not belong together (for ML-DSA, also a seed and
-     *                                  an expanded key that do not agree); the message never holds key bytes
+     * @throws IllegalArgumentException if it is not such a key, or not RSA of 2048 to 16384 bits, EC on P-256 or
+     *                                  P-384, Ed25519 or ML-DSA, or its halves do not belong together (for ML-DSA,
+     *                                  also a seed and an expanded key that do not agree); the message never holds
+     *                                  key bytes
      * @throws IllegalStateException    if {@code pkcs8} is closed
      * @throws SafeBuffersException     if the {@link Capability} of the key's kind is not available, or OpenSSL fails
      */
@@ -207,10 +221,10 @@ public final class SigningKey implements AutoCloseable {
     }
 
     /**
-     * Reads a private JWK (RFC 7517): RSA with its CRT values ({@code n e d p q dp dq qi}), EC on P-256
-     * ({@code x y d}), OKP on Ed25519 ({@code x d}), or AKP for ML-DSA (RFC 9964: {@code alg}, required, names the
-     * parameter set, {@code priv} is the 32-byte seed and {@code pub} must be the seed's public key), in unpadded
-     * Base64url. A {@code use} other than {@code sig},
+     * Reads a private JWK (RFC 7517): RSA with its CRT values ({@code n e d p q dp dq qi}), EC on P-256 or P-384
+     * ({@code x y d}, each the full size of the curve's coordinates), OKP on Ed25519 ({@code x d}), or AKP for ML-DSA
+     * (RFC 9964: {@code alg}, required, names the parameter set, {@code priv} is the 32-byte seed and {@code pub} must
+     * be the seed's public key), in unpadded Base64url. A {@code use} other than {@code sig},
      * {@code key_ops} without {@code sign}, or an {@code alg} the key does not sign with here is refused; an
      * {@code alg} restricts the key to that algorithm. A member of another kind, such as a {@code crv} on an RSA key,
      * is refused; other members, such as {@code kid}, are ignored.
@@ -244,8 +258,8 @@ public final class SigningKey implements AutoCloseable {
     public static SigningKey generate(Type type) {
         Objects.requireNonNull(type, "type");
         if (type == Type.RSA) {
-            throw new IllegalArgumentException("RSA keys are read, not generated: generate an EC_P256, ED25519 or"
-                    + " ML-DSA key");
+            throw new IllegalArgumentException("RSA keys are read, not generated: generate an EC_P256, EC_P384, ED25519"
+                    + " or ML-DSA key");
         }
         capability(type).check();
         OpenSsl ssl = OpenSsl.get();
@@ -254,10 +268,11 @@ public final class SigningKey implements AutoCloseable {
                      MemorySegment.NULL, arena.allocateFrom(type.openSslName()), MemorySegment.NULL)),
                      ssl.pkeyCtxFree, "key generation context")) {
             check(ssl, call(() -> (int) ssl.pkeyKeygenInit.invokeExact(ctx.pointer())), "start the key generation");
-            if (type == Type.EC_P256) {
-                MemorySegment group = arena.allocateFrom("P-256");
+            String curve = type.curve();
+            if (curve != null) {
+                MemorySegment group = arena.allocateFrom(curve);
                 check(ssl, call(() -> (int) ssl.pkeyCtxSetGroupName.invokeExact(ctx.pointer(), group)),
-                        "choose P-256");
+                        "choose " + curve);
             }
             MemorySegment slot = arena.allocate(ADDRESS);
             check(ssl, call(() -> (int) ssl.pkeyGenerate.invokeExact(ctx.pointer(), slot)), "generate the key");
@@ -303,6 +318,7 @@ public final class SigningKey implements AutoCloseable {
         return switch (type) {
             case RSA -> Capability.RSA;
             case EC_P256 -> Capability.EC_P256;
+            case EC_P384 -> Capability.EC_P384;
             case ED25519 -> Capability.ED25519;
             case ML_DSA_44, ML_DSA_65, ML_DSA_87 -> Capability.ML_DSA;
         };
@@ -375,10 +391,12 @@ public final class SigningKey implements AutoCloseable {
             }
             case EVP_PKEY_EC -> {
                 String group = group(ssl, pkey);
-                if (!group.equals("prime256v1") && !group.equals("P-256")) {
-                    throw new IllegalArgumentException("An EC key is read on P-256 only, not on " + group);
-                }
-                return Type.EC_P256;
+                return switch (group) {
+                    case "prime256v1", "P-256" -> Type.EC_P256;
+                    case "secp384r1", "P-384" -> Type.EC_P384;
+                    default -> throw new IllegalArgumentException("An EC key is read on P-256 or P-384 only, not on "
+                            + group);
+                };
             }
             case EVP_PKEY_ED25519 -> {
                 return Type.ED25519;
@@ -392,8 +410,8 @@ public final class SigningKey implements AutoCloseable {
                         return type;
                     }
                 }
-                throw new IllegalArgumentException("An RSA, EC P-256, Ed25519 or ML-DSA key is read; this one is"
-                        + " OpenSSL's kind " + id);
+                throw new IllegalArgumentException("An RSA, EC P-256, EC P-384, Ed25519 or ML-DSA key is read; this"
+                        + " one is OpenSSL's kind " + id);
             }
         }
     }
@@ -468,7 +486,7 @@ public final class SigningKey implements AutoCloseable {
         }
         String algorithm = switch (type) {
             case RSA -> "RSA";
-            case EC_P256 -> "EC";
+            case EC_P256, EC_P384 -> "EC";
             case ED25519 -> "Ed25519";
             case ML_DSA_44, ML_DSA_65, ML_DSA_87 -> "ML-DSA";
         };
@@ -536,7 +554,11 @@ public final class SigningKey implements AutoCloseable {
                 throw new IllegalStateException("The signing key is closed");
             }
             byte[] signature = signNative(algorithm, message);
-            return algorithm == SignatureAlgorithm.ES256 ? jose(signature) : signature;
+            return switch (algorithm) {
+                case ES256 -> jose(signature, P256_FIELD);
+                case ES384 -> jose(signature, P384_FIELD);
+                default -> signature;
+            };
         } finally {
             lock.readLock().unlock();
             Reference.reachabilityFence(this);
@@ -576,9 +598,12 @@ public final class SigningKey implements AutoCloseable {
         }
     }
 
-    /** ECDSA-Sig-Value (DER: a SEQUENCE of r and s) as JOSE's fixed-length {@code r || s}. Not secret. */
-    static byte[] jose(byte[] der) {
-        byte[] out = new byte[2 * FIELD];
+    /**
+     * ECDSA-Sig-Value (DER: a SEQUENCE of r and s) as JOSE's fixed-length {@code r || s}, each {@code field} bytes. Not
+     * secret. On P-256 and P-384 the SEQUENCE is shorter than 128 bytes, so its length is one byte.
+     */
+    static byte[] jose(byte[] der, int field) {
+        byte[] out = new byte[2 * field];
         if (der.length < 8 || der[0] != Der.SEQUENCE || (der[1] & 0xFF) != der.length - 2) {
             throw notDer();
         }
@@ -593,13 +618,13 @@ public final class SigningKey implements AutoCloseable {
                 throw notDer();
             }
             int skip = 0;
-            while (length - skip > FIELD && der[start + skip] == 0) {
+            while (length - skip > field && der[start + skip] == 0) {
                 skip++;
             }
-            if (length - skip > FIELD) {
+            if (length - skip > field) {
                 throw notDer();
             }
-            System.arraycopy(der, start + skip, out, (half + 1) * FIELD - (length - skip), length - skip);
+            System.arraycopy(der, start + skip, out, (half + 1) * field - (length - skip), length - skip);
             at = start + length;
         }
         if (at != der.length) {

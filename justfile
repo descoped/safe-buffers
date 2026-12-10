@@ -20,7 +20,7 @@ newest_jdk := "27"
 # Where recipes keep their logs.
 logs := "target/just"
 # The capabilities (io.descoped.safe.crypto.Capability) each OpenSSL must have, as CI's jobs name them.
-openssl30 := "RANDOM,SHA_256,AES_256_GCM,PBKDF2,RSA,EC_P256,ED25519,TLS"
+openssl30 := "RANDOM,SHA_256,AES_256_GCM,PBKDF2,RSA,EC_P256,EC_P384,ED25519,TLS"
 openssl35 := openssl30 + ",ARGON2ID,ML_DSA,HYBRID_TLS,HYBRID_TLS_ML_KEM_1024"
 
 default:

@@ -22,9 +22,10 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 
 /**
  * {@link CryptoSubject}'s signing modes: the canary's first 32 bytes become an Ed25519 seed, a P-256 scalar or an
- * ML-DSA-65 seed, written into guarded memory as PKCS#8 DER, PEM or a JWK, read by {@link SigningKey} and used to
- * sign. The key bytes are only ever in guarded memory, written there from the canary's own segment; what is on the heap
- * is public: the public key, the message and the signature, which the JDK verifies.
+ * ML-DSA-65 seed, and the whole canary a P-384 scalar, written into guarded memory as PKCS#8 DER, PEM or a JWK, read
+ * by {@link SigningKey} and used to sign. The key bytes are only ever in guarded memory, written there from the
+ * canary's own segment; what is on the heap is public: the public key, the message and the signature, which the JDK
+ * verifies.
  */
 final class SigningSubject {
 
@@ -35,6 +36,10 @@ final class SigningSubject {
     private static final byte[] ED25519 = HEX.parseHex("302e020100300506032b657004220420");
     /** PrivateKeyInfo of a P-256 scalar without its public point (OpenSSL derives it), before the scalar. */
     private static final byte[] EC = HEX.parseHex("3041020100301306072a8648ce3d020106082a8648ce3d030107042730250201010420");
+    /** PrivateKeyInfo of a P-384 scalar without its public point, before the scalar. */
+    private static final byte[] EC_P384 = HEX.parseHex(
+            "304e020100301006072a8648ce3d020106052b81040022043730350201010430");
+    private static final int P384_KEY = 48;
     /** PrivateKeyInfo of an ML-DSA-65 seed (RFC 9881's seed form), before the seed. */
     private static final byte[] ML_DSA_65 = HEX.parseHex("3034020100300b060960864801650304031204228020");
     private static final int ML_DSA_65_PUBLIC_KEY = 1952;
@@ -47,11 +52,14 @@ final class SigningSubject {
         if (mode.endsWith("ml-dsa")) {
             return mlDsa(memory, canary, mode.equals("sign-jwk-ml-dsa"));
         }
+        if (mode.endsWith("ec384")) {
+            return ecP384(memory, canary, mode.equals("sign-jwk-ec384"));
+        }
         boolean ed25519 = mode.equals("sign-ed25519") || mode.equals("sign-jwk-ed25519");
         byte[] prefix = ed25519 ? ED25519 : EC;
         try (Secret pkcs8 = memory.allocate(prefix.length + KEY, out -> {
             MemorySegment.copy(MemorySegment.ofArray(prefix), 0, out, 0, prefix.length);
-            copyKey(canary, out, prefix.length);
+            copyKey(canary, out, prefix.length, KEY);
         })) {
             return switch (mode) {
                 case "sign-ed25519" -> signWith(pkcs8, SignatureAlgorithm.EDDSA);
@@ -67,10 +75,9 @@ final class SigningSubject {
                         publicKey = key.publicKey();
                     }
                     String head = ed25519
-                            ? "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"" + ed25519X(publicKey)
-                            : "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"" + fixed(((ECPublicKey) publicKey).getW()
-                            .getAffineX()) + "\",\"y\":\"" + fixed(((ECPublicKey) publicKey).getW().getAffineY());
-                    try (Secret jwk = jwk(memory, canary, head + "\",\"d\":\"")) {
+                            ? "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"" + ed25519X(publicKey) + "\",\"d\":\""
+                            : ecHead("P-256", publicKey, KEY);
+                    try (Secret jwk = jwk(memory, canary, head, KEY)) {
                         yield signWith(jwk, ed25519 ? SignatureAlgorithm.EDDSA : SignatureAlgorithm.ES256);
                     }
                 }
@@ -85,7 +92,7 @@ final class SigningSubject {
     private static boolean mlDsa(SecretMemory memory, Secret canary, boolean jwk) throws GeneralSecurityException {
         try (Secret pkcs8 = memory.allocate(ML_DSA_65.length + KEY, out -> {
             MemorySegment.copy(MemorySegment.ofArray(ML_DSA_65), 0, out, 0, ML_DSA_65.length);
-            copyKey(canary, out, ML_DSA_65.length);
+            copyKey(canary, out, ML_DSA_65.length, KEY);
         })) {
             if (!jwk) {
                 return signWith(pkcs8, SignatureAlgorithm.ML_DSA_65);
@@ -97,8 +104,30 @@ final class SigningSubject {
             String pub = B64URL.encodeToString(Arrays.copyOfRange(encoded, encoded.length - ML_DSA_65_PUBLIC_KEY,
                     encoded.length));
             try (Secret text = jwk(memory, canary, "{\"kty\":\"AKP\",\"alg\":\"ML-DSA-65\",\"pub\":\"" + pub
-                    + "\",\"priv\":\"")) {
+                    + "\",\"priv\":\"", KEY)) {
                 return signWith(text, SignatureAlgorithm.ML_DSA_65);
+            }
+        }
+    }
+
+    /**
+     * The whole canary, 48 ASCII bytes, as a P-384 scalar (below the curve's order, since its top byte is below 0x80),
+     * in PKCS#8 or in a JWK whose public {@code x} and {@code y} are the key's own.
+     */
+    private static boolean ecP384(SecretMemory memory, Secret canary, boolean jwk) throws GeneralSecurityException {
+        try (Secret pkcs8 = memory.allocate(EC_P384.length + P384_KEY, out -> {
+            MemorySegment.copy(MemorySegment.ofArray(EC_P384), 0, out, 0, EC_P384.length);
+            copyKey(canary, out, EC_P384.length, P384_KEY);
+        })) {
+            if (!jwk) {
+                return signWith(pkcs8, SignatureAlgorithm.ES384);
+            }
+            PublicKey publicKey;
+            try (SigningKey key = SigningKey.fromPkcs8(pkcs8)) {
+                publicKey = key.publicKey();
+            }
+            try (Secret text = jwk(memory, canary, ecHead("P-384", publicKey, P384_KEY), P384_KEY)) {
+                return signWith(text, SignatureAlgorithm.ES384);
             }
         }
     }
@@ -116,6 +145,7 @@ final class SigningSubject {
                 }
                 case RS256 -> Signature.getInstance("SHA256withRSA");
                 case ES256 -> Signature.getInstance("SHA256withECDSAinP1363Format");
+                case ES384 -> Signature.getInstance("SHA384withECDSAinP1363Format");
                 case EDDSA -> Signature.getInstance("Ed25519");
                 case ML_DSA_44, ML_DSA_65, ML_DSA_87 -> Signature.getInstance("ML-DSA");
             };
@@ -125,9 +155,9 @@ final class SigningSubject {
         }
     }
 
-    private static void copyKey(Secret canary, MemorySegment out, long at) {
+    private static void copyKey(Secret canary, MemorySegment out, long at, int length) {
         canary.withSegment(s -> {
-            MemorySegment.copy(s, 0, out, at, KEY);
+            MemorySegment.copy(s, 0, out, at, length);
             return null;
         });
     }
@@ -159,17 +189,20 @@ final class SigningSubject {
         }));
     }
 
-    /** {@code head} (public), the canary's key as unpadded Base64url (native to native), and {@code "}}. */
-    private static Secret jwk(SecretMemory memory, Secret canary, String head) {
+    /**
+     * {@code head} (public), the canary's first {@code length} bytes, the key, as unpadded Base64url (native to
+     * native), and {@code "}}.
+     */
+    private static Secret jwk(SecretMemory memory, Secret canary, String head, int length) {
         byte[] start = head.getBytes(StandardCharsets.US_ASCII);
         byte[] close = "\"}".getBytes(StandardCharsets.US_ASCII);
-        long encoded = (KEY * 4 + 2) / 3;
+        long encoded = (length * 4L + 2) / 3;
         return memory.allocate(start.length + encoded + close.length, out -> canary.withSegment(s -> {
             MemorySegment.copy(MemorySegment.ofArray(start), 0, out, 0, start.length);
-            MemorySegment key = s.asSlice(0, KEY);
+            MemorySegment key = s.asSlice(0, length);
             long written = start.length;
-            for (long i = 0; i < KEY; i += 3) {
-                long n = Math.min(3, KEY - i);
+            for (long i = 0; i < length; i += 3) {
+                long n = Math.min(3, length - i);
                 for (int k = 0; k <= n; k++) {
                     out.set(JAVA_BYTE, written++, sextet(key, i, n, k, true));
                 }
@@ -194,11 +227,19 @@ final class SigningSubject {
         return B64URL.encodeToString(Arrays.copyOfRange(encoded, encoded.length - KEY, encoded.length));
     }
 
-    private static String fixed(BigInteger value) {
+    /** A coordinate as JOSE writes it: {@code size} bytes, big-endian, unpadded Base64url. Public. */
+    private static String fixed(BigInteger value, int size) {
         byte[] bytes = value.toByteArray();
-        byte[] out = new byte[KEY];
-        int length = Math.min(bytes.length, KEY);
-        System.arraycopy(bytes, bytes.length - length, out, KEY - length, length);
+        byte[] out = new byte[size];
+        int length = Math.min(bytes.length, size);
+        System.arraycopy(bytes, bytes.length - length, out, size - length, length);
         return B64URL.encodeToString(out);
+    }
+
+    /** An EC JWK's public members, before {@code d}: {@code crv}, and {@code x} and {@code y} of {@code size} bytes. */
+    private static String ecHead(String crv, PublicKey publicKey, int size) {
+        ECPublicKey ec = (ECPublicKey) publicKey;
+        return "{\"kty\":\"EC\",\"crv\":\"" + crv + "\",\"x\":\"" + fixed(ec.getW().getAffineX(), size) + "\",\"y\":\""
+                + fixed(ec.getW().getAffineY(), size) + "\",\"d\":\"";
     }
 }

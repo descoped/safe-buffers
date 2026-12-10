@@ -12,9 +12,14 @@ under "Breaking" in its release, with what to do ([versions](https://github.com/
 
 ### Breaking
 
-- **New enum constants.** `TlsContext.KeyExchange` has `REQUIRE_ML_KEM_1024`, and `Capability` has
-  `HYBRID_TLS_ML_KEM_1024`. Code that switches over either without a `default` no longer compiles: add the new
-  cases, or a `default`.
+- **New enum constants.** `TlsContext.KeyExchange` has `REQUIRE_ML_KEM_1024`, `Capability` has
+  `HYBRID_TLS_ML_KEM_1024` and `EC_P384`, `SigningKey.Type` has `EC_P384`, and `SignatureAlgorithm` has `ES384`. Code
+  that switches over any of them without a `default` no longer compiles: add the new cases, or a `default`.
+- **P-384 keys are read.** An EC key on P-384, in PKCS#8 or a JWK, was refused and is now an `EC_P384` key; code
+  that relied on the refusal must check `key.type()`. The refusal messages for other keys name P-384 too: "An EC key
+  is read on P-256 or P-384 only, not on …", "An EC JWK is read on P-256 or P-384 only", "An RSA, EC P-256, EC P-384,
+  Ed25519 or ML-DSA key is read; …", a JWK's unknown `crv` lists `[P-256, P-384, Ed25519]`, and `generate(RSA)` says
+  "generate an EC_P256, EC_P384, ED25519 or ML-DSA key".
 - **Changed messages** (the same exception type as before): where `HYBRID_TLS_ML_KEM_1024` is available, a
   `REQUIRE_HYBRID` context's failed handshake ends "this context takes only the hybrid key exchange X25519MLKEM768 or
   SecP384r1MLKEM1024, and a server that takes neither is refused", and its check of the negotiated group says "not
@@ -28,6 +33,10 @@ under "Breaking" in its release, with what to do ([versions](https://github.com/
   ([Post-quantum security](https://github.com/descoped/safe-buffers-project/blob/main/docs/post-quantum.md)).
 - `Capability.HYBRID_TLS_ML_KEM_1024`, proved by its own self-test (the group is accepted, and a key encapsulates and
   decapsulates the same secret), on OpenSSL 3.5 or later.
+- `SigningKey.Type.EC_P384` and `SignatureAlgorithm.ES384`: ECDSA on P-384 with SHA-384, JOSE's 96-byte `r || s`
+  (RFC 7518). A key is read from PKCS#8 or a JWK (`crv` `P-384`, its values 48 bytes) or generated. It is the
+  signature of the NSA's CNSA 1.0, for peers that require it; it is classical, like ES256. `Capability.EC_P384`
+  proves it with its own self-test, on OpenSSL 3.0 or later.
 
 ### Changed
 

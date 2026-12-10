@@ -52,6 +52,8 @@ public enum Capability {
     RSA("RSA signing", 0x30000000L, SelfTests::rsa),
     /** {@link SigningKey}s of {@link SigningKey.Type#EC_P256}: ES256. OpenSSL 3.0. */
     EC_P256("ECDSA on P-256", 0x30000000L, SelfTests::ecP256),
+    /** {@link SigningKey}s of {@link SigningKey.Type#EC_P384}: ES384. OpenSSL 3.0. */
+    EC_P384("ECDSA on P-384", 0x30000000L, SelfTests::ecP384),
     /** {@link SigningKey}s of {@link SigningKey.Type#ED25519}: EdDSA. OpenSSL 3.0. */
     ED25519("Ed25519", 0x30000000L, SelfTests::ed25519),
     /**

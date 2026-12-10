@@ -129,7 +129,8 @@ class CryptoCanaryTest {
 
     /** A private key read as PKCS#8 DER, PEM or a JWK, and signed with, stays off the heap in every encoding. */
     @ParameterizedTest
-    @ValueSource(strings = {"sign-ed25519", "sign-ec", "sign-pem", "sign-jwk-ed25519", "sign-jwk-ec"})
+    @ValueSource(strings = {"sign-ed25519", "sign-ec", "sign-pem", "sign-jwk-ed25519", "sign-jwk-ec", "sign-ec384",
+            "sign-jwk-ec384"})
     void signingKeysStayOffTheHeap(String mode) throws Exception {
         HeapCanary.Run run = HeapCanary.create(dir).run(SUBJECT, mode).assertClean();
         assertTrue(run.output().contains("SIGNED true"), run.output());

@@ -7,8 +7,8 @@ import java.util.Optional;
 
 /**
  * The signatures a {@link SigningKey} makes, by their JOSE names (RFC 7518, RFC 8037, RFC 9964). Modern ones, and
- * RS256 where a peer requires it: RSA-PSS, RSASSA-PKCS1-v1_5, ECDSA on P-256 and Ed25519, which are classical, and
- * ML-DSA (FIPS 204), which is post-quantum.
+ * RS256 where a peer requires it: RSA-PSS, RSASSA-PKCS1-v1_5, ECDSA on P-256 and P-384, and Ed25519, which are
+ * classical, and ML-DSA (FIPS 204), which is post-quantum.
  */
 public enum SignatureAlgorithm {
 
@@ -24,6 +24,11 @@ public enum SignatureAlgorithm {
      * section 3.4), not DER.
      */
     ES256(Digest.SHA256, List.of("ES256")),
+    /**
+     * ECDSA on P-384 with SHA-384, for an EC P-384 key; the signature is JOSE's {@code r || s}, 96 bytes (RFC 7518
+     * section 3.4), not DER. The NSA's CNSA 1.0 signature.
+     */
+    ES384(Digest.SHA384, List.of("ES384")),
     /**
      * Ed25519 (RFC 8032), for an Ed25519 key; the signature is 64 bytes. JOSE names it {@code EdDSA} (RFC 8037), and
      * {@code Ed25519} (RFC 9864), which a JWK's {@code alg} may hold as well.
@@ -48,6 +53,7 @@ public enum SignatureAlgorithm {
     /** OpenSSL's digest names; an enum's constants cannot refer to its own static fields. */
     private static final class Digest {
         static final String SHA256 = "SHA256";
+        static final String SHA384 = "SHA384";
 
         private Digest() {
         }
@@ -64,8 +70,8 @@ public enum SignatureAlgorithm {
     /**
      * The name for a JWS header's {@code alg}.
      *
-     * @return {@code PS256}, {@code RS256}, {@code ES256}, {@code EdDSA}, {@code ML-DSA-44}, {@code ML-DSA-65} or
-     * {@code ML-DSA-87}
+     * @return {@code PS256}, {@code RS256}, {@code ES256}, {@code ES384}, {@code EdDSA}, {@code ML-DSA-44},
+     * {@code ML-DSA-65} or {@code ML-DSA-87}
      */
     public String joseName() {
         return joseNames.getFirst();

@@ -40,7 +40,7 @@ Capability | What it covers | OpenSSL
 `AES_256_GCM` | `Aes256Gcm` and `XAes256Gcm` | 3.0
 `PBKDF2` | `Pbkdf2` | 3.0
 `ARGON2ID` | `Argon2id` | 3.2
-`RSA`, `EC_P256`, `ED25519` | `SigningKey`s of each kind | 3.0
+`RSA`, `EC_P256`, `EC_P384`, `ED25519` | `SigningKey`s of each kind | 3.0
 `ML_DSA` | `SigningKey`s of ML-DSA (FIPS 204), post-quantum, in its three parameter sets | 3.5
 `TLS` | `TlsContext` and `TlsSession` | 3.0
 `HYBRID_TLS` | TLS 1.3's hybrid post-quantum key exchange X25519MLKEM768, which every `TlsContext` then offers, except one created with `REQUIRE_ML_KEM_1024` | 3.5
@@ -286,26 +286,29 @@ try (SigningKey dpop = SigningKey.generate(SigningKey.Type.EC_P256)) {
 }
 ```
 
-- **Keys**: RSA of 2048 to 16384 bits, EC on P-256 and Ed25519, and, where `Capability.ML_DSA` is available
-  (OpenSSL 3.5 or later), ML-DSA-44, ML-DSA-65 and ML-DSA-87 (FIPS 204), which are post-quantum. A key of another
-  kind or size is refused, and so is one whose private and public halves do not belong together. Checking an RSA key
-  tests its primes: a tenth of a second at 4096 bits, but over ten seconds at 16384. Read a key once and keep it.
+- **Keys**: RSA of 2048 to 16384 bits, EC on P-256 or P-384, and Ed25519, and, where `Capability.ML_DSA` is
+  available (OpenSSL 3.5 or later), ML-DSA-44, ML-DSA-65 and ML-DSA-87 (FIPS 204), which are post-quantum. A key of
+  another kind or size is refused, and so is one whose private and public halves do not belong together. Checking an
+  RSA key tests its primes: a tenth of a second at 4096 bits, but over ten seconds at 16384. Read a key once and keep
+  it.
 - **Reading**: `fromPkcs8` takes unencrypted PKCS#8, DER or PEM (`-----BEGIN PRIVATE KEY-----`; text around the block
   and blocks of other kinds, such as certificates, are skipped, and the Base64 lines may end in LF or CRLF; a PEM with
   more than one private key, a private key of another form such as OpenSSH's, or a block without its END line, is
   refused). An ML-DSA key in PKCS#8 may be in any of RFC 9881's three forms: the 32-byte seed, the expanded key, or
-  both, which must agree. `fromJwk` takes a private JWK: RSA with all its CRT values, EC on P-256, OKP on Ed25519, or
-  AKP (RFC 9964) for ML-DSA, whose `alg` (required) names the parameter set, `priv` is the seed and `pub` must be the
-  seed's public key; one that has members of two kinds, such as a `crv` on RSA, is refused. A JWK's `alg` restricts the
-  key to that algorithm; a `use` other than `sig`, `key_ops` without `sign`, or an `alg` the key does not sign with is
-  refused. RSA-PSS keys (`id-RSASSA-PSS`) are not read: an ordinary RSA key signs PS256. PKCS#12, encrypted PKCS#8 and
-  the legacy `RSA PRIVATE KEY` and `EC PRIVATE KEY` PEM forms are not read: convert a key once, for example
+  both, which must agree. `fromJwk` takes a private JWK: RSA with all its CRT values, EC on P-256 or P-384 (`x`, `y`
+  and `d` the full 32 or 48 bytes, as RFC 7518 requires), OKP on Ed25519, or AKP (RFC 9964) for ML-DSA, whose `alg`
+  (required) names the parameter set, `priv` is the seed and `pub` must be the seed's public key; one that has members
+  of two kinds, such as a `crv` on RSA, is refused. A JWK's `alg` restricts the key to that algorithm; a `use` other
+  than `sig`, `key_ops` without `sign`, or an `alg` the key does not sign with is refused. RSA-PSS keys
+  (`id-RSASSA-PSS`) are not read: an ordinary RSA key signs PS256. PKCS#12, encrypted PKCS#8 and the legacy
+  `RSA PRIVATE KEY` and `EC PRIVATE KEY` PEM forms are not read: convert a key once, for example
   `openssl pkcs12 -in bundle.p12 -nocerts -nodes | openssl pkcs8 -topk8 -nocrypt -out key.pem`, and keep the result as
   a secret.
-- **Generating**: `generate(Type.EC_P256)`, `generate(Type.ED25519)` or an ML-DSA type, such as
-  `generate(Type.ML_DSA_65)`; RSA keys are read, not generated.
-- **Signing**: `PS256` (RSASSA-PSS, SHA-256, a 32-byte salt), `RS256` (RSASSA-PKCS1-v1_5, SHA-256), `ES256` (JOSE's
-  64-byte `r || s`, not DER), `EDDSA` (Ed25519, JOSE's `EdDSA`), and `ML_DSA_44`, `ML_DSA_65` and `ML_DSA_87` (JOSE's
+- **Generating**: `generate(Type.EC_P256)`, `generate(Type.EC_P384)`, `generate(Type.ED25519)` or an ML-DSA type,
+  such as `generate(Type.ML_DSA_65)`; RSA keys are read, not generated.
+- **Signing**: `PS256` (RSASSA-PSS, SHA-256, a 32-byte salt), `RS256` (RSASSA-PKCS1-v1_5, SHA-256), `ES256` (ECDSA
+  on P-256 with SHA-256, JOSE's 64-byte `r || s`, not DER), `ES384` (ECDSA on P-384 with SHA-384, JOSE's 96-byte
+  `r || s`), `EDDSA` (Ed25519, JOSE's `EdDSA`), and `ML_DSA_44`, `ML_DSA_65` and `ML_DSA_87` (JOSE's
   `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`, RFC 9964): pure ML-DSA over the message itself, with the empty context,
   hedged (FIPS 204's default), in signatures of 2420, 3309 and 4627 bytes; the JDK verifies them with
   `Signature.getInstance("ML-DSA")`. An ML-DSA key signs with its own parameter set only. Which set to use is the
