@@ -5,6 +5,7 @@ import io.descoped.safe.crypto.Capability;
 import io.descoped.safe.test.TlsPeers.Pair;
 import io.descoped.safe.tls.TlsContext;
 import io.descoped.safe.tls.TlsSession;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -143,6 +144,91 @@ class TlsSessionTest {
                         refused.getMessage());
             }
         }
+    }
+
+    /**
+     * {@link TlsContext.KeyExchange#REQUIRE_HYBRID}: a server with the hybrid among its groups is reached, whether it
+     * takes only the hybrid or prefers it, as the JDK does by default.
+     */
+    @ParameterizedTest
+    @CsvSource({"X25519MLKEM768", "X25519MLKEM768:x25519:secp256r1"})
+    void aContextThatRequiresTheHybridReachesAServerWithIt(String groups) throws IOException {
+        assumeHybrid();
+        try (TlsContext context = requireHybrid(); TlsSession client = context.open("127.0.0.1")) {
+            Pair pair = new Pair(client, server);
+            serverGroups(pair, groups.split(":"));
+            pair.handshake();
+            client.write(direct("hello".getBytes(StandardCharsets.US_ASCII)));
+            pair.toServer();
+            pair.serverApp.flip();
+            assertEquals("hello", StandardCharsets.US_ASCII.decode(pair.serverApp).toString());
+        }
+    }
+
+    /** A server whose groups are all classical is refused, and the message says why. */
+    @ParameterizedTest
+    @CsvSource({"x25519", "secp256r1:secp384r1:x25519"})
+    void aContextThatRequiresTheHybridRefusesAServerWithout(String groups) {
+        assumeHybrid();
+        try (TlsContext context = requireHybrid(); TlsSession client = context.open("127.0.0.1")) {
+            Pair pair = new Pair(client, server);
+            serverGroups(pair, groups.split(":"));
+            SSLException refused = assertThrows(SSLException.class, pair::handshake);
+            assertTrue(refused.getMessage().toLowerCase(Locale.ROOT).contains("no common named group")
+                    || refused.getMessage().contains("takes only the hybrid key exchange X25519MLKEM768"),
+                    refused.getMessage());
+        }
+    }
+
+    /** The client's own side of that refusal: what it reports when its handshake fails. */
+    @Test
+    void theClientSaysWhyAServerWithoutTheHybridIsRefused() throws IOException {
+        assumeHybrid();
+        try (TlsContext context = requireHybrid(); TlsSession client = context.open("127.0.0.1")) {
+            Pair pair = new Pair(client, server);
+            serverGroups(pair, "x25519");
+            assertEquals(TlsSession.Handshake.WANT_READ, client.handshake());
+            // The server refuses the client hello (the JDK throws at its next wrap), then sends its alert to the client.
+            pair.toServer();
+            ByteBuffer none = ByteBuffer.allocate(0);
+            assertThrows(SSLException.class, () -> pair.toClient(none));
+            pair.toClient(none);
+            SSLHandshakeException refused = assertThrows(SSLHandshakeException.class, client::handshake);
+            assertTrue(refused.getMessage().contains("this context takes only the hybrid key exchange X25519MLKEM768"),
+                    refused.getMessage());
+        }
+    }
+
+    @Test
+    void aContextThatRequiresTheHybridIsTls13Only() {
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> TlsContext.create(trusted,
+                TlsContext.Version.TLS_1_2, TlsContext.KeyExchange.REQUIRE_HYBRID));
+        assertTrue(refused.getMessage().contains("TLS 1.3 only"), refused.getMessage());
+        assertThrows(NullPointerException.class, () -> TlsContext.create(trusted, TlsContext.Version.TLS_1_3, null));
+    }
+
+    /** Where the platform lacks the hybrid, such a context is refused when it is created, with the reason. */
+    @Test
+    void aContextThatRequiresTheHybridIsRefusedWhereThePlatformLacksIt() {
+        Assumptions.assumeFalse(Capability.HYBRID_TLS.isAvailable(), "the platform has the hybrid");
+        String reason = assertThrows(SafeBuffersException.class, () -> Capability.require(Capability.HYBRID_TLS))
+                .getMessage();
+        SafeBuffersException refused = assertThrows(SafeBuffersException.class, this::requireHybrid);
+        assertEquals(reason, refused.getMessage());
+    }
+
+    private TlsContext requireHybrid() {
+        return TlsContext.create(trusted, TlsContext.Version.TLS_1_3, TlsContext.KeyExchange.REQUIRE_HYBRID);
+    }
+
+    private static void assumeHybrid() {
+        Assumptions.assumeTrue(Capability.HYBRID_TLS.isAvailable(), "the platform lacks the hybrid");
+    }
+
+    private static void serverGroups(Pair pair, String... groups) {
+        SSLParameters parameters = pair.engine.getSSLParameters();
+        parameters.setNamedGroups(groups);
+        pair.engine.setSSLParameters(parameters);
     }
 
     /**

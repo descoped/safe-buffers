@@ -49,7 +49,8 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
   the same secret. A test pins it: where the capability is available, a server that accepts only X25519MLKEM768
   completes the handshake, and CI runs it with OpenSSL 3.5. Classical groups are offered as well, for servers
   without it, and the server chooses. The library sets the groups itself, so a system's OpenSSL configuration (`openssl.cnf`, a distribution's crypto
-  policy) does not remove it. `TlsContext.Version.TLS_1_3` refuses servers that speak only TLS 1.2, which has no
+  policy) does not remove it. `TlsContext.KeyExchange.REQUIRE_HYBRID` offers it alone, and refuses a server without
+  it. `TlsContext.Version.TLS_1_3` refuses servers that speak only TLS 1.2, which has no
   hybrid key exchange.
 - **256-bit keys first in TLS.** `TlsSession` offers AES-256-GCM and ChaCha20-Poly1305 before AES-128-GCM. A
   server that follows the client's order takes AES-256-GCM; one that goes by its own order may still choose
@@ -105,6 +106,10 @@ FIPS claim: it uses the system's OpenSSL, whatever that is configured with.
 - **Use TLS 1.3 only where every server speaks it**: `TlsContext.create(caFile, TlsContext.Version.TLS_1_3)`. Only
   TLS 1.3 has the hybrid key exchange; the default context also reaches servers that speak only TLS 1.2, with a
   classical key exchange.
+- **Require the hybrid where every server takes it**: `TlsContext.create(caFile, TlsContext.Version.TLS_1_3,
+  TlsContext.KeyExchange.REQUIRE_HYBRID)` offers X25519MLKEM768 alone, so no connection's keys rest on classical
+  cryptography alone. A server without it is refused at the handshake, and a platform without
+  `Capability.HYBRID_TLS` when the context is created.
 - **Run a current JDK** for the JDK's own TLS, and keep its default groups.
 - **Encrypt what must stay confidential for years** with `Aes256Gcm` or `XAes256Gcm`, and don't send its key under
   classical public-key cryptography.

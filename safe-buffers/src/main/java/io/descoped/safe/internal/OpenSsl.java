@@ -41,6 +41,10 @@ public final class OpenSsl {
     public static final int SSL_CTRL_SET_GROUPS_LIST = 92;
     public static final int SSL_CTRL_SET_MIN_PROTO_VERSION = 123;
     public static final int SSL_CTRL_SET_MAX_PROTO_VERSION = 124;
+    /** {@code SSL_get_negotiated_group}: the group's NID, or {@link #TLSEXT_NID_UNKNOWN} with its TLS codepoint. */
+    public static final int SSL_CTRL_GET_NEGOTIATED_GROUP = 134;
+    /** Set in a negotiated group that has no NID; the low 16 bits are the group's TLS codepoint. */
+    public static final long TLSEXT_NID_UNKNOWN = 0x1000000L;
     public static final long SSL_MODE_RELEASE_BUFFERS = 0x10;
     /** Clear decrypted data once it is handed over, and on {@code SSL_free} (OpenSSL 3.0). */
     public static final long SSL_OP_CLEANSE_PLAINTEXT = 1L << 1;
@@ -163,6 +167,8 @@ public final class OpenSsl {
     public final MethodHandle pkeyEncapsulate;
     public final MethodHandle pkeyDecapsulateInit;
     public final MethodHandle pkeyDecapsulate;
+    /** {@code OBJ_nid2sn}: the short name of an NID, such as a negotiated TLS group's. */
+    public final MethodHandle objNid2sn;
 
     private static final class Holder {
         static final OpenSsl INSTANCE = new OpenSsl();
@@ -316,6 +322,7 @@ public final class OpenSsl {
         pkeyDecapsulateInit = b.bind("EVP_PKEY_decapsulate_init", kemInit);
         pkeyDecapsulate = b.bind("EVP_PKEY_decapsulate",
                 FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG));
+        objNid2sn = b.bind("OBJ_nid2sn", FunctionDescriptor.of(ADDRESS, JAVA_INT));
     }
 
     /**

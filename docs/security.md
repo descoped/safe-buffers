@@ -85,7 +85,7 @@ In short, as [Post-quantum security](post-quantum.md) explains in full:
 - Encryption is quantum-resistant: AES-256 only in `io.descoped.safe.crypto`, and no RSA or Diffie-Hellman key
   transport.
 - TLS 1.3 offers the hybrid X25519MLKEM768 where `Capability.HYBRID_TLS` is available (OpenSSL 3.5 or later), and
-  prefers 256-bit keys.
+  prefers 256-bit keys. A context created with `TlsContext.KeyExchange.REQUIRE_HYBRID` takes nothing else.
 - The signatures are classical.
 - It follows NIST's post-quantum guidance, not CNSA 2.0, and makes no FIPS claim.
 
