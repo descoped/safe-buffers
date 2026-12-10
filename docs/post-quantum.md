@@ -48,10 +48,19 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
   library's TLS settings must be accepted with the group, and an X25519MLKEM768 key must encapsulate and decapsulate
   the same secret. A test pins it: where the capability is available, a server that accepts only X25519MLKEM768
   completes the handshake, and CI runs it with OpenSSL 3.5. Classical groups are offered as well, for servers
-  without it, and the server chooses. The library sets the groups itself, so a system's OpenSSL configuration (`openssl.cnf`, a distribution's crypto
-  policy) does not remove it. `TlsContext.KeyExchange.REQUIRE_HYBRID` offers it alone, and refuses a server without
-  it. `TlsContext.Version.TLS_1_3` refuses servers that speak only TLS 1.2, which has no
-  hybrid key exchange.
+  without it, and the server chooses. The library sets the groups itself, so a system's OpenSSL configuration
+  (`openssl.cnf`, a distribution's crypto policy) does not remove it. `TlsContext.KeyExchange.REQUIRE_HYBRID` offers
+  it alone, and refuses a server without it. `TlsContext.Version.TLS_1_3` refuses servers that speak only TLS 1.2,
+  which has no hybrid key exchange.
+- **Post-quantum signatures.** `SigningKey` signs with ML-DSA (FIPS 204) where `Capability.ML_DSA` is available
+  (OpenSSL 3.5 or later), in all three parameter sets: ML-DSA-44, ML-DSA-65 and ML-DSA-87, of NIST security
+  categories 2, 3 and 5. A key is generated, or read as PKCS#8 in any of RFC 9881's three forms (the seed, the
+  expanded key, or both, which must agree), or as an AKP JWK (RFC 9964), whose `priv` is the seed. It signs the
+  message itself (pure ML-DSA, not HashML-DSA) with the empty context, as RFC 9964 requires for JOSE, and hedged,
+  FIPS 204's default. The JOSE names are RFC 9964's: `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`. The capability is
+  proved at startup: for each parameter set, the key of RFC 9964's all-zero seed must have the RFC's public key, and
+  its signature must verify with the JDK. The signatures are larger than classical ones: 2420, 3309 and 4627 bytes,
+  against Ed25519's 64.
 - **256-bit keys first in TLS.** `TlsSession` offers AES-256-GCM and ChaCha20-Poly1305 before AES-128-GCM. A
   server that follows the client's order takes AES-256-GCM; one that goes by its own order may still choose
   AES-128-GCM, which every TLS 1.3 server must support. Tests check both: the client's preference, and that a server
@@ -66,10 +75,12 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
 
 ## What is not post-quantum
 
-- **Signatures.** PS256, RS256, ES256 and EdDSA are classical: NIST deprecates them after 2030 and disallows them
-  after 2035. safe-buffers offers no post-quantum signature. A signature must hold only while it is checked, so
-  recording one gains an attacker nothing later. The exception is a signature that must hold for years, such as a
-  signed document or a long-lived token: that needs a post-quantum signature, from elsewhere.
+- **Classical signatures.** PS256, RS256, ES256 and EdDSA are classical: NIST deprecates them after 2030 and
+  disallows them after 2035. A signature must hold only while it is checked, so recording one gains an attacker
+  nothing later. The exception is a signature that must hold for years, such as a signed document or a long-lived
+  token: that needs ML-DSA.
+- **Signatures on OpenSSL 3.0 to 3.4.** They have no ML-DSA: `Capability.ML_DSA` is not available, and an ML-DSA
+  key is refused, generated or read.
 - **TLS on OpenSSL 3.0 to 3.4, and TLS 1.2.** The key exchange is classical ECDHE. Ubuntu 24.04 has OpenSSL 3.0;
   Debian 13 and current Homebrew have 3.5.
 - **TLS with a server that doesn't support X25519MLKEM768,** or that prefers a classical group. It gets classical
@@ -93,6 +104,7 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
 | AES-128-GCM | TLS, last | approved, category 1 | no |
 | ECDHE | TLS, besides the hybrid; OpenSSL before 3.5; TLS 1.2 | deprecated after 2030, disallowed after 2035 | no |
 | PS256, RS256, ES256, EdDSA | `SigningKey`; mutual TLS with PS256 or RS256 (RSA keys) | deprecated after 2030, disallowed after 2035 | no: a post-quantum signature |
+| ML-DSA-44, ML-DSA-65, ML-DSA-87 | `SigningKey`, OpenSSL 3.5 or later | approved (FIPS 204), categories 2, 3 and 5 | not stated here |
 
 So safe-buffers follows NIST's post-quantum guidance where it is post-quantum, and says where it is not. It does not
 meet CNSA 2.0, which only systems under the NSA's rules need. It is not a FIPS 140 validated module, and makes no
@@ -114,7 +126,8 @@ FIPS claim: it uses the system's OpenSSL, whatever that is configured with.
 - **Encrypt what must stay confidential for years** with `Aes256Gcm` or `XAes256Gcm`, and don't send its key under
   classical public-key cryptography.
 - **Know which signatures must last.** Short-lived ones (a TLS handshake, a token that expires in minutes) are fine
-  classical until the deadlines. Long-lived ones need a post-quantum signature, which safe-buffers does not offer.
+  classical until the deadlines. Long-lived ones need a post-quantum signature: an ML-DSA `SigningKey`, with
+  `Capability.require(Capability.ML_DSA)` at startup, and a verifier that takes ML-DSA.
 
 ## Sources
 
@@ -125,6 +138,14 @@ made them.
   expanded from the paper at FOCS 1994: <https://arxiv.org/abs/quant-ph/9508027>
 - L. K. Grover, *A fast quantum mechanical algorithm for database search*, STOC 1996:
   <https://arxiv.org/abs/quant-ph/9605043>
+- NIST FIPS 204, *Module-Lattice-Based Digital Signature Standard*, August 2024 (security categories: Table 1;
+  sizes: Table 2; hedged signing: section 3.4): <https://doi.org/10.6028/NIST.FIPS.204>
+- RFC 9881, *Internet X.509 Public Key Infrastructure -- Algorithm Identifiers for the Module-Lattice-Based Digital
+  Signature Algorithm (ML-DSA)*, October 2025 (the private key's forms: section 6, Appendix C):
+  <https://www.rfc-editor.org/rfc/rfc9881>
+- RFC 9964, *ML-DSA for JSON Object Signing and Encryption (JOSE) and CBOR Object Signing and Encryption (COSE)*,
+  May 2026 (the AKP key type, the seed, the empty context; test vectors: Appendix A):
+  <https://www.rfc-editor.org/rfc/rfc9964>
 - NIST IR 8547, *Transition to Post-Quantum Cryptography Standards*, October 2026:
   <https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf>
 - EU Member States with the European Commission, *A Coordinated Implementation Roadmap for the Transition to

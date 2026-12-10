@@ -8,11 +8,14 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.AlgorithmParameterSpec;
 import java.security.spec.MGF1ParameterSpec;
 import java.security.spec.PSSParameterSpec;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -81,6 +84,23 @@ final class SelfTests {
             + "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb";
     private static final String ED25519_SIGNATURE = "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da"
             + "085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00";
+    /**
+     * An ML-DSA private key in PKCS#8 (RFC 9881), in the seed form: the algorithm's OID, id-ml-dsa-44, -65 or -87,
+     * ends in the byte formatted in, and the seed {@code [0]} is 32 zero bytes, RFC 9964's example seed.
+     */
+    private static final String ML_DSA_SEED_PKCS8 = "3034020100300b06096086480165030403%02x04228020" + "00".repeat(32);
+
+    /** RFC 9964, Appendix A.1: an ML-DSA parameter set, and the SHA-256 of the public key of the all-zero seed. */
+    private record MlDsaVector(SignatureAlgorithm algorithm, int oidLast, int publicKeyLength, String publicKeySha256) {
+    }
+
+    private static final List<MlDsaVector> ML_DSA = List.of(
+            new MlDsaVector(SignatureAlgorithm.ML_DSA_44, 0x11, 1312,
+                    "eb4e7302842153b0fa19e8620739ad258af4929c26dd89079a7ec7d4282208e1"),
+            new MlDsaVector(SignatureAlgorithm.ML_DSA_65, 0x12, 1952,
+                    "085ba380ff386dd52e42349c6eb88489d6058ea541a4e3fb0dce9a3fd1f7a911"),
+            new MlDsaVector(SignatureAlgorithm.ML_DSA_87, 0x13, 2592,
+                    "1d4a461707fc50a7ec93a9c02454778a8b82321ca460eea345e7bbfaff38a3aa"));
 
     private SelfTests() {
     }
@@ -179,6 +199,34 @@ final class SelfTests {
                      HEX.parseHex(ED25519_PKCS8)), null, null, null)) {
             byte[] signature = key.sign(SignatureAlgorithm.EDDSA, hex("72"));
             expect("Ed25519", ED25519_SIGNATURE, MemorySegment.ofArray(signature));
+        }
+    }
+
+    /**
+     * For each parameter set, RFC 9964's key (Appendix A.1), the all-zero seed, read as PKCS#8 in RFC 9881's seed form:
+     * the public key OpenSSL derives must be the RFC's, by its SHA-256, and a signature must verify with the JDK.
+     * ML-DSA's signature is hedged, so it is checked by verifying, not by its bytes.
+     */
+    static void mlDsa() {
+        for (MlDsaVector vector : ML_DSA) {
+            SignatureAlgorithm algorithm = vector.algorithm();
+            String name = algorithm.joseName();
+            byte[] pkcs8 = HEX.parseHex(ML_DSA_SEED_PKCS8.formatted(vector.oidLast()));
+            try (Arena arena = Arena.ofConfined();
+                 SigningKey key = SigningKey.load(OpenSsl.get(), arena.allocateFrom(JAVA_BYTE, pkcs8), null, null,
+                         null)) {
+                if (!key.algorithms().equals(List.of(algorithm))) {
+                    throw wrong(name);
+                }
+                byte[] spki = key.publicKey().getEncoded();
+                byte[] digest = MessageDigest.getInstance("SHA-256").digest(
+                        Arrays.copyOfRange(spki, spki.length - vector.publicKeyLength(), spki.length));
+                expect(name, vector.publicKeySha256(), MemorySegment.ofArray(digest));
+                byte[] message = "safe-buffers".getBytes(StandardCharsets.US_ASCII);
+                verify(name, "ML-DSA", null, key, message, key.sign(algorithm, MemorySegment.ofArray(message)));
+            } catch (NoSuchAlgorithmException e) {
+                throw new SafeBuffersException("The JDK has no SHA-256", e);
+            }
         }
     }
 

@@ -141,6 +141,8 @@ public final class OpenSsl {
     public final MethodHandle pkcs8PrivKeyInfoFree;
     public final MethodHandle pkeyFree;
     public final MethodHandle pkeyGetBaseId;
+    /** {@code EVP_PKEY_is_a}: whether a key is of a kind, by name, such as a provider's ML-DSA key. */
+    public final MethodHandle pkeyIsA;
     public final MethodHandle pkeyGetBits;
     public final MethodHandle pkeyGetSize;
     public final MethodHandle pkeyGetUtf8StringParam;
@@ -287,6 +289,7 @@ public final class OpenSsl {
         pkcs8PrivKeyInfoFree = b.bind("PKCS8_PRIV_KEY_INFO_free", FunctionDescriptor.ofVoid(ADDRESS));
         pkeyFree = b.bind("EVP_PKEY_free", FunctionDescriptor.ofVoid(ADDRESS));
         pkeyGetBaseId = b.bind("EVP_PKEY_get_base_id", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+        pkeyIsA = b.bind("EVP_PKEY_is_a", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS));
         pkeyGetBits = b.bind("EVP_PKEY_get_bits", FunctionDescriptor.of(JAVA_INT, ADDRESS));
         pkeyGetSize = b.bind("EVP_PKEY_get_size", FunctionDescriptor.of(JAVA_INT, ADDRESS));
         pkeyGetUtf8StringParam = b.bind("EVP_PKEY_get_utf8_string_param",

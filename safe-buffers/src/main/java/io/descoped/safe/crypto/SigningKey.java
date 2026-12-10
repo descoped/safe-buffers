@@ -37,7 +37,9 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  * }</pre>
  *
  * <p>The keys are modern ones only, RSA of 2048 to 16384 bits, EC on P-256 and Ed25519, signing with PS256, ES256 and
- * EdDSA; RS256 is the one older signature, for peers that require it. The key is held as an OpenSSL {@code EVP_PKEY},
+ * EdDSA; RS256 is the one older signature, for peers that require it. Those are classical; ML-DSA (FIPS 204) is
+ * post-quantum, in its three parameter sets, where the platform has {@link Capability#ML_DSA} (OpenSSL 3.5 or later).
+ * The key is held as an OpenSSL {@code EVP_PKEY},
  * in OpenSSL's native memory: off the Java heap, and cleared by OpenSSL when the key is freed, but not in guarded
  * memory, so not locked against swapping nor kept out of a core dump. (This class does not set up OpenSSL's secure
  * heap: it is one per process, and OpenSSL then takes from it what other calls need too, such as Argon2id's working
@@ -62,12 +64,34 @@ public final class SigningKey implements AutoCloseable {
         /** ECDSA on P-256: {@link SignatureAlgorithm#ES256}. */
         EC_P256(List.of(SignatureAlgorithm.ES256)),
         /** Ed25519: {@link SignatureAlgorithm#EDDSA}. */
-        ED25519(List.of(SignatureAlgorithm.EDDSA));
+        ED25519(List.of(SignatureAlgorithm.EDDSA)),
+        /** ML-DSA-44 (FIPS 204): {@link SignatureAlgorithm#ML_DSA_44}. Post-quantum; {@link Capability#ML_DSA}. */
+        ML_DSA_44(List.of(SignatureAlgorithm.ML_DSA_44)),
+        /** ML-DSA-65 (FIPS 204): {@link SignatureAlgorithm#ML_DSA_65}. Post-quantum; {@link Capability#ML_DSA}. */
+        ML_DSA_65(List.of(SignatureAlgorithm.ML_DSA_65)),
+        /** ML-DSA-87 (FIPS 204): {@link SignatureAlgorithm#ML_DSA_87}. Post-quantum; {@link Capability#ML_DSA}. */
+        ML_DSA_87(List.of(SignatureAlgorithm.ML_DSA_87));
 
         private final List<SignatureAlgorithm> algorithms;
 
         Type(List<SignatureAlgorithm> algorithms) {
             this.algorithms = algorithms;
+        }
+
+        /** OpenSSL's name for a key of this kind, for generating one and recognising it. */
+        String openSslName() {
+            return switch (this) {
+                case RSA -> "RSA";
+                case EC_P256 -> "EC";
+                case ED25519 -> "ED25519";
+                case ML_DSA_44 -> "ML-DSA-44";
+                case ML_DSA_65 -> "ML-DSA-65";
+                case ML_DSA_87 -> "ML-DSA-87";
+            };
+        }
+
+        boolean isMlDsa() {
+            return this == ML_DSA_44 || this == ML_DSA_65 || this == ML_DSA_87;
         }
 
         /**
@@ -199,7 +223,7 @@ public final class SigningKey implements AutoCloseable {
         return jwk.withSegment(text -> {
             try (Scratch scratch = new Scratch()) {
                 Jwk.Read read = Jwk.read(text, scratch);
-                return load(ssl, read.pkcs8(), read.type(), read.algorithm(), read.ed25519PublicKey());
+                return load(ssl, read.pkcs8(), read.type(), read.algorithm(), read.publicKey());
             }
         });
     }
@@ -207,7 +231,7 @@ public final class SigningKey implements AutoCloseable {
     /**
      * Generates a new key in OpenSSL's memory, from OpenSSL's random generator, such as a DPoP key for a run.
      *
-     * @param type {@link Type#EC_P256} or {@link Type#ED25519}
+     * @param type any kind but {@link Type#RSA}
      * @return the key, to close when it is no longer needed
      * @throws IllegalArgumentException for {@link Type#RSA}, which is read, not generated here
      * @throws SafeBuffersException     if the {@link Capability} of the key's kind is not available, or OpenSSL fails
@@ -215,14 +239,15 @@ public final class SigningKey implements AutoCloseable {
     public static SigningKey generate(Type type) {
         Objects.requireNonNull(type, "type");
         if (type == Type.RSA) {
-            throw new IllegalArgumentException("RSA keys are read, not generated: generate an EC_P256 or ED25519 key");
+            throw new IllegalArgumentException("RSA keys are read, not generated: generate an EC_P256, ED25519 or"
+                    + " ML-DSA key");
         }
         capability(type).check();
         OpenSsl ssl = OpenSsl.get();
         try (Arena arena = Arena.ofConfined();
              Native ctx = Native.of(ssl, call(() -> (MemorySegment) ssl.pkeyCtxNewFromName.invokeExact(
-                     MemorySegment.NULL, arena.allocateFrom(type == Type.EC_P256 ? "EC" : "ED25519"),
-                     MemorySegment.NULL)), ssl.pkeyCtxFree, "key generation context")) {
+                     MemorySegment.NULL, arena.allocateFrom(type.openSslName()), MemorySegment.NULL)),
+                     ssl.pkeyCtxFree, "key generation context")) {
             check(ssl, call(() -> (int) ssl.pkeyKeygenInit.invokeExact(ctx.pointer())), "start the key generation");
             if (type == Type.EC_P256) {
                 MemorySegment group = arena.allocateFrom("P-256");
@@ -238,10 +263,11 @@ public final class SigningKey implements AutoCloseable {
     /**
      * The key in {@code der}, checked: PKCS#8 and nothing after it, a kind and size this class takes and the platform
      * has ({@link Capability}), and halves that belong together. {@code expected} is the kind a JWK named,
-     * {@code algorithm} its {@code alg}, and {@code ed25519PublicKey} an Ed25519 JWK's {@code x}.
+     * {@code algorithm} its {@code alg}, and {@code publicKey} the raw public key it gives besides the private one (an
+     * Ed25519 JWK's {@code x}, an ML-DSA JWK's {@code pub}), which must be the private key's.
      */
     static SigningKey load(OpenSsl ssl, MemorySegment der, @Nullable Type expected,
-                           @Nullable SignatureAlgorithm algorithm, @Nullable MemorySegment ed25519PublicKey) {
+                           @Nullable SignatureAlgorithm algorithm, @Nullable MemorySegment publicKey) {
         ssl.clearErrors();
         MemorySegment pkey = decode(ssl, der);
         Type type;
@@ -252,8 +278,8 @@ public final class SigningKey implements AutoCloseable {
             }
             capability(type).check();
             pairwise(ssl, pkey);
-            if (ed25519PublicKey != null) {
-                checkEd25519(ssl, pkey, ed25519PublicKey);
+            if (publicKey != null) {
+                checkPublicKey(ssl, pkey, publicKey, type);
             }
         } catch (RuntimeException e) {
             new Native(pkey, ssl.pkeyFree).close();
@@ -268,6 +294,7 @@ public final class SigningKey implements AutoCloseable {
             case RSA -> Capability.RSA;
             case EC_P256 -> Capability.EC_P256;
             case ED25519 -> Capability.ED25519;
+            case ML_DSA_44, ML_DSA_65, ML_DSA_87 -> Capability.ML_DSA;
         };
     }
 
@@ -320,8 +347,23 @@ public final class SigningKey implements AutoCloseable {
             }
             case EVP_PKEY_RSA_PSS -> throw new IllegalArgumentException("An RSA-PSS key (id-RSASSA-PSS) is not read:"
                     + " give the key as an ordinary RSA key (rsaEncryption), which signs PS256 all the same");
-            default -> throw new IllegalArgumentException("An RSA, EC P-256 or Ed25519 key is read; this one is"
-                    + " OpenSSL's kind " + id);
+            default -> {
+                // A provider's key, such as ML-DSA, is known by its name rather than a legacy id
+                for (Type type : List.of(Type.ML_DSA_44, Type.ML_DSA_65, Type.ML_DSA_87)) {
+                    if (isA(ssl, pkey, type.openSslName())) {
+                        return type;
+                    }
+                }
+                throw new IllegalArgumentException("An RSA, EC P-256, Ed25519 or ML-DSA key is read; this one is"
+                        + " OpenSSL's kind " + id);
+            }
+        }
+    }
+
+    private static boolean isA(OpenSsl ssl, MemorySegment pkey, String name) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment text = arena.allocateFrom(name);
+            return call(() -> (int) ssl.pkeyIsA.invokeExact(pkey, text)) == 1;
         }
     }
 
@@ -350,16 +392,21 @@ public final class SigningKey implements AutoCloseable {
         }
     }
 
-    /** An Ed25519 JWK's {@code x} is the public key OpenSSL derives from its {@code d}. */
-    private static void checkEd25519(OpenSsl ssl, MemorySegment pkey, MemorySegment x) {
+    /**
+     * A JWK's public key, an Ed25519 key's {@code x} or an ML-DSA key's {@code pub}, is the one OpenSSL derives from
+     * its private key. Neither is secret, so the comparison need not take constant time.
+     */
+    private static void checkPublicKey(OpenSsl ssl, MemorySegment pkey, MemorySegment given, Type type) {
         try (Arena arena = Arena.ofConfined()) {
-            MemorySegment derived = arena.allocate(FIELD);
             MemorySegment length = arena.allocate(JAVA_LONG);
-            length.set(JAVA_LONG, 0, derived.byteSize());
+            check(ssl, call(() -> (int) ssl.pkeyGetRawPublicKey.invokeExact(pkey, MemorySegment.NULL, length)),
+                    "measure the public key");
+            MemorySegment derived = arena.allocate(length.get(JAVA_LONG, 0));
             check(ssl, call(() -> (int) ssl.pkeyGetRawPublicKey.invokeExact(pkey, derived, length)),
                     "read the public key");
-            if (length.get(JAVA_LONG, 0) != x.byteSize() || derived.mismatch(x) != -1) {
-                throw new IllegalArgumentException("The JWK's x is not the public key of its d");
+            if (length.get(JAVA_LONG, 0) != given.byteSize() || derived.mismatch(given) != -1) {
+                throw new IllegalArgumentException(type.isMlDsa() ? "The JWK's pub is not the public key of its priv"
+                        : "The JWK's x is not the public key of its d");
             }
         }
     }
@@ -385,6 +432,7 @@ public final class SigningKey implements AutoCloseable {
             case RSA -> "RSA";
             case EC_P256 -> "EC";
             case ED25519 -> "Ed25519";
+            case ML_DSA_44, ML_DSA_65, ML_DSA_87 -> "ML-DSA";
         };
         try {
             return KeyFactory.getInstance(algorithm).generatePublic(new X509EncodedKeySpec(encoded));
@@ -425,9 +473,11 @@ public final class SigningKey implements AutoCloseable {
     }
 
     /**
-     * Signs {@code message}. ECDSA's signature is JOSE's {@code r || s}; RSA-PSS's and ECDSA's are randomised, Ed25519's
-     * is not. A message on the heap is signed through a critical native call, which holds off the garbage collector
-     * for as long as it takes: fine for a JWS signing input, less so for megabytes.
+     * Signs {@code message}. ECDSA's signature is JOSE's {@code r || s}; RSA-PSS's, ECDSA's and ML-DSA's are randomised
+     * (ML-DSA's hedged, FIPS 204's default), Ed25519's is not. ML-DSA signs the message itself (pure ML-DSA) with the
+     * empty context, as JOSE (RFC 9964) and X.509 (RFC 9881) use it. A message on the heap is signed through a
+     * critical native call, which holds off the garbage collector for as long as it takes: fine for a JWS signing
+     * input, less so for megabytes.
      *
      * @param algorithm one of {@link #algorithms()}
      * @param message   the bytes to sign, native or heap

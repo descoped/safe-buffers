@@ -55,6 +55,11 @@ public enum Capability {
     /** {@link SigningKey}s of {@link SigningKey.Type#ED25519}: EdDSA. OpenSSL 3.0. */
     ED25519("Ed25519", 0x30000000L, SelfTests::ed25519),
     /**
+     * {@link SigningKey}s of {@link SigningKey.Type#ML_DSA_44}, {@link SigningKey.Type#ML_DSA_65} and
+     * {@link SigningKey.Type#ML_DSA_87}: ML-DSA (FIPS 204), post-quantum signatures. OpenSSL 3.5 or later.
+     */
+    ML_DSA("ML-DSA signing", 0x30500000L, SelfTests::mlDsa),
+    /**
      * TLS through OpenSSL ({@code io.descoped.safe.tls.TlsContext}): TLS 1.2 and 1.3 with the library's cipher
      * suites and elliptic-curve key exchange. OpenSSL 3.0.
      */

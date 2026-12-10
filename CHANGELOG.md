@@ -16,13 +16,20 @@ under "Breaking" in its release, with what to do ([versions](https://github.com/
   known answers through the library's own code, not assumed from OpenSSL's version. An application requires what it
   needs at startup, `Capability.require(Capability.AES_256_GCM, Capability.HYBRID_TLS)`, and fails there, with the
   reason, on a platform without it, instead of at its first request. The library still works with OpenSSL 3.0 and
-  later; Argon2id (`ARGON2ID`) needs 3.2 or later, and TLS's hybrid post-quantum key exchange (`HYBRID_TLS`) 3.5 or
-  later. The result is logged once, at INFO, and a capability that fails although the OpenSSL version should have it
+  later; Argon2id (`ARGON2ID`) needs 3.2 or later, and ML-DSA (`ML_DSA`) and TLS's hybrid post-quantum key exchange
+  (`HYBRID_TLS`) 3.5 or later. The result is logged once, at INFO, and a capability that fails although the OpenSSL version should have it
   as a WARNING ([Using safe-buffers](https://github.com/descoped/safe-buffers-project/blob/main/docs/usage.md#what-the-platforms-openssl-can-do-capability)).
 - `TlsContext.KeyExchange.REQUIRE_HYBRID`, with `TlsContext.create(caFile, Version.TLS_1_3, keyExchange)`: a
   context that takes only the hybrid post-quantum X25519MLKEM768, so that no connection's keys rest on classical
   cryptography alone. A server without it is refused at the handshake, with a message that says so; a platform
   without `HYBRID_TLS`, when the context is created. The default, `PREFER_HYBRID`, is what every context did before.
+- ML-DSA (FIPS 204), post-quantum signatures, on OpenSSL 3.5 or later (`Capability.ML_DSA`): `SigningKey.Type`
+  `ML_DSA_44`, `ML_DSA_65` and `ML_DSA_87`, signing with `SignatureAlgorithm` `ML_DSA_44`, `ML_DSA_65` and
+  `ML_DSA_87` (JOSE's `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`, RFC 9964). A key is generated, read as PKCS#8 in any
+  of RFC 9881's forms (seed, expanded key, or both, which must agree), or read as an AKP JWK (RFC 9964). It signs
+  pure ML-DSA with the empty context, hedged; the JDK verifies with `Signature.getInstance("ML-DSA")`. Code that
+  switches over `SigningKey.Type` or `SignatureAlgorithm` without a `default` must add the new constants to compile
+  ([Post-quantum security](https://github.com/descoped/safe-buffers-project/blob/main/docs/post-quantum.md)).
 
 ### Changed
 
