@@ -6,10 +6,10 @@ system's OpenSSL 3.
 A Java heap holds what it is given until the garbage collector moves or drops it, and a heap dump, a swap file or a
 core dump shows it all. safe-buffers keeps secret values outside the heap, in memory mapped with guard pages, locked
 against swapping, readable only inside a callback, and on Linux excluded from core dumps and forked children. The
-cryptography (SHA-256, HMAC-SHA256, AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id, random keys, and signatures with
-private keys that live in OpenSSL) and TLS work on that memory in place, through OpenSSL, so a key, a password or a
-plaintext never needs a heap copy. For mutual TLS in the JDK's own TLS, the client's private key can stay in OpenSSL
-too. A canary heap-dump test proves every path.
+cryptography (SHA-256, HMAC-SHA256, AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id, random keys, and signatures,
+classical and post-quantum, with private keys that live in OpenSSL) and TLS work on that memory in place, through
+OpenSSL, so a key, a password or a plaintext never needs a heap copy. For mutual TLS in the JDK's own TLS, the
+client's private key can stay in OpenSSL too. A canary heap-dump test proves every path.
 
 ```java
 try (SecretMemory memory = SecretMemory.create(Map.of());
@@ -37,7 +37,7 @@ try (SecretMemory memory = SecretMemory.create(Map.of());
 No quantum computer has broken today's public-key cryptography, but data recorded today could be decrypted if one
 ever does. NIST deprecates RSA and elliptic-curve cryptography after 2030 and disallows them after 2035, and the EU
 wants high-risk systems migrated by the end of 2030. safe-buffers is prepared for it in what keeps data
-confidential:
+confidential, and in signatures that must hold for years:
 
 - **Encryption is quantum-resistant.** `Aes256Gcm` and `XAes256Gcm` take 256-bit keys only, never AES-128, and
   there is no RSA or Diffie-Hellman key transport.
@@ -48,18 +48,18 @@ confidential:
   three parameter sets, read as PKCS#8 (RFC 9881) or a JWK (RFC 9964), or generated.
 - **Keys stay off the heap**, whatever the algorithm.
 
-The other signatures (RSA, ECDSA, Ed25519) are classical. safe-buffers follows NIST's
-post-quantum guidance, not the NSA's CNSA 2.0, and makes no FIPS claim. [Post-quantum security](docs/post-quantum.md)
-has the details and the sources.
+The other signatures (RSA, ECDSA, Ed25519) are classical. safe-buffers follows NIST's post-quantum guidance. It does
+not meet the NSA's CNSA 2.0 as a whole, though ML-DSA-87 is the ML-DSA parameter set CNSA 2.0 requires, and it makes
+no FIPS claim. [Post-quantum security](docs/post-quantum.md) has the details and the sources.
 
 ## Requirements
 
 - Java 25 or later.
 - Linux or macOS, on x86_64 or aarch64.
 - OpenSSL 3 (`libcrypto`, `libssl`) for the cryptography and TLS: the system's on Linux, Homebrew's `openssl@3` on
-  macOS. Argon2id needs OpenSSL 3.2 or later, and TLS's hybrid post-quantum key exchange needs 3.5 or later. What
-  the platform's OpenSSL can do is proved by self-tests, and an application requires what it needs at startup
-  (`Capability.require`).
+  macOS. Argon2id needs OpenSSL 3.2 or later, and ML-DSA signatures and TLS's hybrid post-quantum key exchange need
+  3.5 or later. What the platform's OpenSSL can do is proved by self-tests, and an application requires what it needs
+  at startup (`Capability.require`).
 - Native access for the module: `--enable-native-access=io.descoped.safe` (on the class path,
   `--enable-native-access=ALL-UNNAMED`).
 
