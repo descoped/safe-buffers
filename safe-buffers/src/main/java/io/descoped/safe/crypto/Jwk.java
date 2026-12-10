@@ -16,8 +16,9 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 
 /**
  * A private JWK (RFC 7517, 7518, 8037) read in native memory and written as PKCS#8 DER into {@link Scratch}, so that
- * OpenSSL reads it as it reads any PKCS#8 key. RSA with all its CRT values (no {@code oth}), EC on P-256, and OKP on
- * Ed25519; a member of another kind (a {@code crv} on RSA, an {@code n} on EC) is refused. The JSON's structure is
+ * OpenSSL reads it as it reads any PKCS#8 key. RSA with all its CRT values (no {@code oth}), EC on P-256, OKP on
+ * Ed25519, and AKP (RFC 9964) for ML-DSA, whose {@code alg} names the parameter set, {@code priv} is the 32-byte seed
+ * and {@code pub} the public key; a member of another kind (a {@code crv} on RSA, an {@code n} on EC) is refused. The JSON's structure is
  * parsed strictly, and the members the key needs are plain strings: unpadded Base64url for the values. Unknown members
  * (such as {@code kid} or {@code x5c}) are skipped, and their values are checked only loosely: strings, objects and
  * arrays by their structure, and a scalar as any run of letters, digits and number signs, not as {@code true},
@@ -27,18 +28,22 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 final class Jwk {
 
     private static final Set<String> STRINGS = Set.of("kty", "crv", "alg", "use", "n", "e", "d", "p", "q", "dp",
-            "dq", "qi", "x", "y");
+            "dq", "qi", "x", "y", "pub", "priv");
     private static final String KEY_OPS = "key_ops";
     /** The names this reader acts on; any other member is skipped. */
     private static final List<String> NAMES = Stream.concat(STRINGS.stream(), Stream.of(KEY_OPS, "oth")).toList();
     private static final int MAX_DEPTH = 16;
     private static final int KEY_LENGTH = 32;
     private static final List<String> RSA_ONLY = List.of("n", "e", "p", "q", "dp", "dq", "qi");
+    private static final List<String> AKP_ONLY = List.of("pub", "priv");
     /** For each kty, the members of another kind: a JWK that has one names two kinds, and is refused. */
     private static final Map<String, List<String>> FOREIGN = Map.of(
-            "RSA", List.of("crv", "x", "y"),
-            "EC", RSA_ONLY,
-            "OKP", Stream.concat(RSA_ONLY.stream(), Stream.of("y")).toList());
+            "RSA", List.of("crv", "x", "y", "pub", "priv"),
+            "EC", Stream.concat(RSA_ONLY.stream(), AKP_ONLY.stream()).toList(),
+            "OKP", Stream.of(RSA_ONLY.stream(), AKP_ONLY.stream(), Stream.of("y")).flatMap(s -> s).toList(),
+            "AKP", Stream.concat(RSA_ONLY.stream(), Stream.of("crv", "x", "y", "d")).toList());
+    /** RFC 9964's ML-DSA algorithms, which an AKP JWK's {@code alg} must name. */
+    private static final List<String> ML_DSA = List.of("ML-DSA-44", "ML-DSA-65", "ML-DSA-87");
 
     private static final byte[] VERSION_0 = {0x02, 0x01, 0x00};
     private static final byte[] VERSION_1 = {0x02, 0x01, 0x01};
@@ -50,10 +55,21 @@ final class Jwk {
             0x01, 0x06, 0x08, 0x2A, (byte) 0x86, 0x48, (byte) 0xCE, 0x3D, 0x03, 0x01, 0x07};
     /** AlgorithmIdentifier: id-Ed25519. */
     private static final byte[] ED25519 = {0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70};
+    /**
+     * AlgorithmIdentifier: id-ml-dsa-44, -65 or -87 (RFC 9881), before the OID's last byte, 0x11, 0x12 or 0x13, which
+     * {@link #mlDsa} writes.
+     */
+    private static final byte[] ML_DSA_ALGORITHM = {0x30, 0x0B, 0x06, 0x09, 0x60, (byte) 0x86, 0x48, 0x01, 0x65, 0x03,
+            0x04, 0x03};
+    /** ML-DSA-PrivateKey's seed: {@code [0]}, implicit, primitive (RFC 9881). */
+    private static final int SEED = 0x80;
 
-    /** What a JWK says, beside the key: the type, the {@code alg} it is restricted to, and its public {@code x}. */
+    /**
+     * What a JWK says, beside the key: the type, the {@code alg} it is restricted to, and the public key it gives as
+     * well, an Ed25519 key's {@code x} or an ML-DSA key's {@code pub}.
+     */
     record Read(SigningKey.Type type, MemorySegment pkcs8, @Nullable SignatureAlgorithm algorithm,
-                @Nullable MemorySegment ed25519PublicKey) {
+                @Nullable MemorySegment publicKey) {
     }
 
     private final MemorySegment text;
@@ -265,7 +281,7 @@ final class Jwk {
     // ------------------------------------------------------------------------------------------------ The key
 
     private Read build(Scratch scratch) {
-        String kty = plain("kty", List.of("RSA", "EC", "OKP"));
+        String kty = plain("kty", List.of("RSA", "EC", "OKP", "AKP"));
         for (String foreign : FOREIGN.get(kty)) {
             if (members.containsKey(foreign)) {
                 throw new IllegalArgumentException("The JWK's kty is " + kty + ", but it has " + foreign);
@@ -286,6 +302,11 @@ final class Jwk {
                 }
                 yield SigningKey.Type.ED25519;
             }
+            case "AKP" -> switch (plain("alg", ML_DSA)) {
+                case "ML-DSA-44" -> SigningKey.Type.ML_DSA_44;
+                case "ML-DSA-65" -> SigningKey.Type.ML_DSA_65;
+                default -> SigningKey.Type.ML_DSA_87;
+            };
             default -> throw new IllegalStateException(kty);
         };
         if (members.containsKey("use")) {
@@ -307,6 +328,8 @@ final class Jwk {
                 exactly("x", x);
                 yield new Read(type, ed25519(scratch), algorithm, x);
             }
+            case ML_DSA_44, ML_DSA_65, ML_DSA_87 -> new Read(type, mlDsa(type, scratch), algorithm,
+                    value("pub", scratch));
         };
     }
 
@@ -393,6 +416,28 @@ final class Jwk {
         der.header(Der.OCTET_STRING, inner);
         der.header(Der.OCTET_STRING, KEY_LENGTH);
         der.raw(d);
+        return out;
+    }
+
+    /** ML-DSA-PrivateKey (RFC 9881) in its seed form, the only form RFC 9964 gives, in PrivateKeyInfo. */
+    private MemorySegment mlDsa(SigningKey.Type type, Scratch scratch) {
+        MemorySegment seed = value("priv", scratch);
+        exactly("priv", seed);
+        long inner = Der.tlv(KEY_LENGTH);
+        long info = VERSION_0.length + ML_DSA_ALGORITHM.length + 1 + Der.tlv(inner);
+        MemorySegment out = scratch.allocate(Der.tlv(info));
+        Der der = new Der(out);
+        der.header(Der.SEQUENCE, info);
+        der.raw(VERSION_0);
+        der.raw(ML_DSA_ALGORITHM);
+        der.put(switch (type) {
+            case ML_DSA_44 -> 0x11;
+            case ML_DSA_65 -> 0x12;
+            default -> 0x13;
+        });
+        der.header(Der.OCTET_STRING, inner);
+        der.header(SEED, KEY_LENGTH);
+        der.raw(seed);
         return out;
     }
 

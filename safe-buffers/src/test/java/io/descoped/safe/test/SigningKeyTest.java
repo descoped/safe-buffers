@@ -333,7 +333,7 @@ class SigningKeyTest {
                 .contains("P-256 only"));
         byte[] ed448 = KeyPairGenerator.getInstance("Ed448").generateKeyPair().getPrivate().getEncoded();
         assertTrue(assertThrows(IllegalArgumentException.class, () -> readPkcs8(ed448)).getMessage()
-                .startsWith("An RSA, EC P-256 or Ed25519 key is read"));
+                .startsWith("An RSA, EC P-256, Ed25519 or ML-DSA key is read"));
         KeyPairGenerator pss = KeyPairGenerator.getInstance("RSASSA-PSS");
         pss.initialize(2048);
         byte[] rsaPss = pss.generateKeyPair().getPrivate().getEncoded();
@@ -487,7 +487,8 @@ class SigningKeyTest {
         assertTrue(jwkRefusal(json(with(good, "d", "\\u0041" + good.get("d")), "")).contains("an escape"));
         assertEquals("An RSA JWK with more than two primes (oth) is not read",
                 jwkRefusal(json(rsaMembers(), ",\"oth\":[]")));
-        assertEquals("The JWK's kty is not one of [RSA, EC, OKP]", jwkRefusal("{\"kty\":\"oct\",\"k\":\"AAAA\"}"));
+        assertEquals("The JWK's kty is not one of [RSA, EC, OKP, AKP]",
+                jwkRefusal("{\"kty\":\"oct\",\"k\":\"AAAA\"}"));
         assertEquals("The JWK has no qi", jwkRefusal(json(without(rsaMembers(), "qi"), "")));
         assertEquals("The JWK's d is 32 bytes, not 31",
                 jwkRefusal(json(with(good, "d", B64URL.encodeToString(new byte[31])), "")));
@@ -509,6 +510,14 @@ class SigningKeyTest {
         for (String member : List.of("crv", "x", "y")) {
             assertEquals("The JWK's kty is RSA, but it has " + member,
                     jwkRefusal(json(with(rsaKey, member, ecKey.get(member)), "")));
+        }
+        for (String member : List.of("pub", "priv")) {
+            assertEquals("The JWK's kty is RSA, but it has " + member, jwkRefusal(json(with(rsaKey, member, "AAAA"),
+                    "")));
+            assertEquals("The JWK's kty is EC, but it has " + member, jwkRefusal(json(with(ecKey, member, "AAAA"),
+                    "")));
+            assertEquals("The JWK's kty is OKP, but it has " + member,
+                    jwkRefusal(json(with(ed25519Members(ed25519), member, "AAAA"), "")));
         }
         for (String member : List.of("n", "e", "p", "q", "dp", "dq", "qi")) {
             assertEquals("The JWK's kty is EC, but it has " + member,

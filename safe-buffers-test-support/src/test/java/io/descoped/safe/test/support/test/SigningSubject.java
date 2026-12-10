@@ -21,10 +21,10 @@ import java.util.HexFormat;
 import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 
 /**
- * {@link CryptoSubject}'s signing modes: the canary's first 32 bytes become an Ed25519 seed or a P-256 scalar, written
- * into guarded memory as PKCS#8 DER, PEM or a JWK, read by {@link SigningKey} and used to sign. The key bytes are only
- * ever in guarded memory, written there from the canary's own segment; what is on the heap is public: the public key,
- * the message and the signature, which the JDK verifies.
+ * {@link CryptoSubject}'s signing modes: the canary's first 32 bytes become an Ed25519 seed, a P-256 scalar or an
+ * ML-DSA-65 seed, written into guarded memory as PKCS#8 DER, PEM or a JWK, read by {@link SigningKey} and used to
+ * sign. The key bytes are only ever in guarded memory, written there from the canary's own segment; what is on the heap
+ * is public: the public key, the message and the signature, which the JDK verifies.
  */
 final class SigningSubject {
 
@@ -35,12 +35,18 @@ final class SigningSubject {
     private static final byte[] ED25519 = HEX.parseHex("302e020100300506032b657004220420");
     /** PrivateKeyInfo of a P-256 scalar without its public point (OpenSSL derives it), before the scalar. */
     private static final byte[] EC = HEX.parseHex("3041020100301306072a8648ce3d020106082a8648ce3d030107042730250201010420");
+    /** PrivateKeyInfo of an ML-DSA-65 seed (RFC 9881's seed form), before the seed. */
+    private static final byte[] ML_DSA_65 = HEX.parseHex("3034020100300b060960864801650304031204228020");
+    private static final int ML_DSA_65_PUBLIC_KEY = 1952;
     private static final Base64.Encoder B64URL = Base64.getUrlEncoder().withoutPadding();
 
     private SigningSubject() {
     }
 
     static boolean sign(SecretMemory memory, Secret canary, String mode) throws GeneralSecurityException {
+        if (mode.endsWith("ml-dsa")) {
+            return mlDsa(memory, canary, mode.equals("sign-jwk-ml-dsa"));
+        }
         boolean ed25519 = mode.equals("sign-ed25519") || mode.equals("sign-jwk-ed25519");
         byte[] prefix = ed25519 ? ED25519 : EC;
         try (Secret pkcs8 = memory.allocate(prefix.length + KEY, out -> {
@@ -72,6 +78,31 @@ final class SigningSubject {
         }
     }
 
+    /**
+     * The canary's first 32 bytes as an ML-DSA-65 seed, in RFC 9881's PKCS#8 or in RFC 9964's AKP JWK, whose public
+     * {@code pub} is the key's own.
+     */
+    private static boolean mlDsa(SecretMemory memory, Secret canary, boolean jwk) throws GeneralSecurityException {
+        try (Secret pkcs8 = memory.allocate(ML_DSA_65.length + KEY, out -> {
+            MemorySegment.copy(MemorySegment.ofArray(ML_DSA_65), 0, out, 0, ML_DSA_65.length);
+            copyKey(canary, out, ML_DSA_65.length);
+        })) {
+            if (!jwk) {
+                return signWith(pkcs8, SignatureAlgorithm.ML_DSA_65);
+            }
+            byte[] encoded;
+            try (SigningKey key = SigningKey.fromPkcs8(pkcs8)) {
+                encoded = key.publicKey().getEncoded();
+            }
+            String pub = B64URL.encodeToString(Arrays.copyOfRange(encoded, encoded.length - ML_DSA_65_PUBLIC_KEY,
+                    encoded.length));
+            try (Secret text = jwk(memory, canary, "{\"kty\":\"AKP\",\"alg\":\"ML-DSA-65\",\"pub\":\"" + pub
+                    + "\",\"priv\":\"")) {
+                return signWith(text, SignatureAlgorithm.ML_DSA_65);
+            }
+        }
+    }
+
     /** Reads {@code text} as {@link SigningKey} does for {@code algorithm}, signs, and verifies with the JDK. */
     static boolean signWith(Secret text, SignatureAlgorithm algorithm) throws GeneralSecurityException {
         boolean jwk = text.withSegment(s -> s.get(JAVA_BYTE, 0) == '{');
@@ -86,6 +117,7 @@ final class SigningSubject {
                 case RS256 -> Signature.getInstance("SHA256withRSA");
                 case ES256 -> Signature.getInstance("SHA256withECDSAinP1363Format");
                 case EDDSA -> Signature.getInstance("Ed25519");
+                case ML_DSA_44, ML_DSA_65, ML_DSA_87 -> Signature.getInstance("ML-DSA");
             };
             verifier.initVerify(key.publicKey());
             verifier.update(MESSAGE);

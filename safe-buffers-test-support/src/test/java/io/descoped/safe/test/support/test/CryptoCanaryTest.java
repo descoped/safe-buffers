@@ -3,6 +3,7 @@ package io.descoped.safe.test.support.test;
 import io.descoped.safe.crypto.Capability;
 import io.descoped.safe.test.support.CanaryScan;
 import io.descoped.safe.test.support.HeapCanary;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -130,6 +131,18 @@ class CryptoCanaryTest {
     @ParameterizedTest
     @ValueSource(strings = {"sign-ed25519", "sign-ec", "sign-pem", "sign-jwk-ed25519", "sign-jwk-ec"})
     void signingKeysStayOffTheHeap(String mode) throws Exception {
+        HeapCanary.Run run = HeapCanary.create(dir).run(SUBJECT, mode).assertClean();
+        assertTrue(run.output().contains("SIGNED true"), run.output());
+    }
+
+    /**
+     * An ML-DSA key's seed, read as PKCS#8 DER (RFC 9881's seed form) or as an AKP JWK (RFC 9964), and signed with,
+     * stays off the heap in every encoding. ML-DSA needs {@link Capability#ML_DSA} (OpenSSL 3.5 or later).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"sign-ml-dsa", "sign-jwk-ml-dsa"})
+    void anMlDsaSigningKeyStaysOffTheHeap(String mode) throws Exception {
+        Assumptions.assumeTrue(Capability.ML_DSA.isAvailable(), "the platform has no ML-DSA");
         HeapCanary.Run run = HeapCanary.create(dir).run(SUBJECT, mode).assertClean();
         assertTrue(run.output().contains("SIGNED true"), run.output());
     }

@@ -101,7 +101,8 @@ public final class CryptoSubject {
                         System.out.println("DERIVED " + key.length());
                     }
                 }
-                case "sign-ed25519", "sign-ec", "sign-pem", "sign-jwk-ed25519", "sign-jwk-ec" ->
+                case "sign-ed25519", "sign-ec", "sign-pem", "sign-jwk-ed25519", "sign-jwk-ec", "sign-ml-dsa",
+                     "sign-jwk-ml-dsa" ->
                         System.out.println("SIGNED " + SigningSubject.sign(memory, canary, mode));
                 case "sign-rsa" -> {
                     // The key is the test's RSA key, in a second file: its private values are what the dump must lack

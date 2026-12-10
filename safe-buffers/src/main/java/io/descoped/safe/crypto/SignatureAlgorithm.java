@@ -6,8 +6,9 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The signatures a {@link SigningKey} makes, by their JOSE names (RFC 7518, RFC 8037). Modern ones, and RS256 where
- * a peer requires it: RSA-PSS, RSASSA-PKCS1-v1_5, ECDSA on P-256 and Ed25519. All are classical, not post-quantum.
+ * The signatures a {@link SigningKey} makes, by their JOSE names (RFC 7518, RFC 8037, RFC 9964). Modern ones, and
+ * RS256 where a peer requires it: RSA-PSS, RSASSA-PKCS1-v1_5, ECDSA on P-256 and Ed25519, which are classical, and
+ * ML-DSA (FIPS 204), which is post-quantum.
  */
 public enum SignatureAlgorithm {
 
@@ -27,7 +28,22 @@ public enum SignatureAlgorithm {
      * Ed25519 (RFC 8032), for an Ed25519 key; the signature is 64 bytes. JOSE names it {@code EdDSA} (RFC 8037), and
      * {@code Ed25519} (RFC 9864), which a JWK's {@code alg} may hold as well.
      */
-    EDDSA(null, List.of("EdDSA", "Ed25519"));
+    EDDSA(null, List.of("EdDSA", "Ed25519")),
+    /**
+     * ML-DSA-44 (FIPS 204, NIST security category 2), for an ML-DSA-44 key: pure ML-DSA with the empty context, as
+     * RFC 9964 requires for JOSE; the signature is 2420 bytes.
+     */
+    ML_DSA_44(null, List.of("ML-DSA-44")),
+    /**
+     * ML-DSA-65 (FIPS 204, NIST security category 3), for an ML-DSA-65 key: pure ML-DSA with the empty context; the
+     * signature is 3309 bytes.
+     */
+    ML_DSA_65(null, List.of("ML-DSA-65")),
+    /**
+     * ML-DSA-87 (FIPS 204, NIST security category 5), for an ML-DSA-87 key: pure ML-DSA with the empty context; the
+     * signature is 4627 bytes.
+     */
+    ML_DSA_87(null, List.of("ML-DSA-87"));
 
     /** OpenSSL's digest names; an enum's constants cannot refer to its own static fields. */
     private static final class Digest {
@@ -48,7 +64,8 @@ public enum SignatureAlgorithm {
     /**
      * The name for a JWS header's {@code alg}.
      *
-     * @return {@code PS256}, {@code RS256}, {@code ES256} or {@code EdDSA}
+     * @return {@code PS256}, {@code RS256}, {@code ES256}, {@code EdDSA}, {@code ML-DSA-44}, {@code ML-DSA-65} or
+     * {@code ML-DSA-87}
      */
     public String joseName() {
         return joseNames.getFirst();
@@ -59,7 +76,7 @@ public enum SignatureAlgorithm {
         return joseNames;
     }
 
-    /** OpenSSL's name for the digest, or {@code null} where the algorithm hashes on its own (Ed25519). */
+    /** OpenSSL's name for the digest, or {@code null} where the algorithm hashes on its own (Ed25519, ML-DSA). */
     @Nullable String digest() {
         return digest;
     }
