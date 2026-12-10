@@ -106,8 +106,9 @@ decides the OpenSSL, and every job names the capabilities its OpenSSL must have 
   bumped when a JDK is released, always to a GA release, never to an early-access one, together with `newest_jdk` in
   the `justfile`.
 - **Build (OpenSSL FIPS)**: the tests in Ubuntu 26.04 with OpenSSL 3.5's FIPS provider as its only provider, built
-  from OpenSSL's source for the image's OpenSSL by `src/it/fips/provider.sh` (checked against the SHA-256 OpenSSL
-  publishes) and cached. Every capability but Argon2id is expected, and `SAFE_BUFFERS_FIPS=true` tells
+  from OpenSSL's source for the image's OpenSSL by `src/it/fips/provider.sh` and cached. The source must carry a
+  valid signature by one of OpenSSL's release keys, whose fingerprints the script pins from OpenSSL's source page.
+  Every capability but Argon2id is expected, and `SAFE_BUFFERS_FIPS=true` tells
   `TlsInteropTest` that the client offers no X25519, X448 or ChaCha20-Poly1305. `just linux-fips` runs the same.
 - **Publish SNAPSHOTs**, after all of them pass, on `main` only: `X.Y.Z-SNAPSHOT` to `https://maven.descoped.io/`.
   Other branches and pull requests publish nothing.

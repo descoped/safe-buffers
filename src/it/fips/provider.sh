@@ -8,6 +8,10 @@
 set -euo pipefail
 
 dir=${1:-/opt/fips}
+# OpenSSL's release-signing certificates, as https://openssl-library.org/source/ names them: the current one, and the
+# retired one that signed earlier releases. Their keys come from OpenSSL's own site, the release from GitHub, and only a
+# valid signature by one of these fingerprints is taken.
+signers="B146647E45A7B33947AB226B2A2C87D161692D40 BA5473A2B0587B07FB27CF2D216094DFD0CB81EF"
 version=$(openssl version -v | sed -E 's/.*Library: OpenSSL ([0-9][0-9.]*).*/\1/; t; s/^OpenSSL ([0-9][0-9.]*).*/\1/')
 
 if [ -f "$dir/fips.so" ] && [ "$(cat "$dir/version" 2>/dev/null)" = "$version" ]; then
@@ -17,14 +21,24 @@ fi
 
 echo "FIPS provider $version: building into $dir"
 apt-get update -qq >/dev/null
-apt-get install -y -qq build-essential >/dev/null
+apt-get install -y -qq build-essential gnupg >/dev/null
 work=$(mktemp -d)
 cd "$work"
 release="https://github.com/openssl/openssl/releases/download/openssl-$version"
 curl -sSfLO "$release/openssl-$version.tar.gz"
-curl -sSfLO "$release/openssl-$version.tar.gz.sha256"
-# The checksum OpenSSL publishes beside the release: a download that does not match stops here.
-sha256sum -c "openssl-$version.tar.gz.sha256"
+curl -sSfLO "$release/openssl-$version.tar.gz.asc"
+curl -sSfLO https://openssl-library.org/source/pubkeys.asc
+export GNUPGHOME="$work/gnupg"
+mkdir -m 700 "$GNUPGHOME"
+# pubkeys.asc also holds revoked and superseded keys, which gpg reports on import; the signature check below decides.
+gpg --batch --quiet --import pubkeys.asc 2>/dev/null || true
+signer=$(gpg --batch --status-fd 1 --verify "openssl-$version.tar.gz.asc" "openssl-$version.tar.gz" 2>/dev/null \
+    | awk '$2 == "VALIDSIG" {print $NF}') || true
+case " $signers " in
+    *" ${signer:-none} "*) echo "openssl-$version.tar.gz: signed by OpenSSL's release key $signer" ;;
+    *) echo "openssl-$version.tar.gz: no valid signature by OpenSSL's release keys" >&2; exit 1 ;;
+esac
+gpgconf --kill all
 tar xzf "openssl-$version.tar.gz"
 cd "openssl-$version"
 ./Configure enable-fips --prefix="$work/o" --libdir=lib >/dev/null

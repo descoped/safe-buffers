@@ -86,7 +86,7 @@ linux-fips modules="safe-buffers,safe-buffers-test-support" tests="":
         -e SAFE_BUFFERS_EXPECT_CAPABILITIES={{fips}} -e SAFE_BUFFERS_FIPS=true \
         maven:3-eclipse-temurin-`cat .java-version`-resolute bash -c \
         'set -o pipefail; (apt-get update -qq && apt-get install -y -qq unzip) >/dev/null 2>&1; \
-        /src/src/it/fips/provider.sh /opt/fips > /tmp/fips.log 2>&1 || { cat /tmp/fips.log; exit 1; }; head -1 /tmp/fips.log; \
+        /src/src/it/fips/provider.sh /opt/fips > /tmp/fips.log 2>&1 || { cat /tmp/fips.log; exit 1; }; grep -E "^FIPS provider|signed by" /tmp/fips.log; \
         cp -r /src /w && cd /w && rm -rf */target target; \
         OPENSSL_CONF=/opt/fips/openssl.cnf OPENSSL_MODULES=/opt/fips ./mvnw -B verify -pl {{modules}} -am -Djacoco.skip=true \
         {{ if tests == "" { "" } else { "-Dsurefire.failIfNoSpecifiedTests=false -Dtest=" + tests } }} > /tmp/build.log 2>&1; rc=$?; \

@@ -36,13 +36,20 @@ class TlsInteropTest {
      * Set to {@code true} where OpenSSL's FIPS provider is its only one, as in CI's job of that name: it has no X25519,
      * X448 or ChaCha20-Poly1305, so the client cannot offer them, and a server that takes only one of them is refused.
      */
-    static final String FIPS = "SAFE_BUFFERS_FIPS";
+    private static final String FIPS = "SAFE_BUFFERS_FIPS";
 
     /** Whether the client cannot offer {@code name}, a cipher suite or group, because the FIPS provider lacks it. */
     private static boolean outsideFips(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
         return "true".equals(System.getenv(FIPS))
                 && (lower.contains("chacha20") || lower.equals("x25519") || lower.equals("x448"));
+    }
+
+    /** The server refuses because the client offers nothing it takes, and not for another reason. */
+    private static void assertNothingInCommon(TlsContext context, String server, Consumer<SSLParameters> only) {
+        String why = assertThrows(SSLException.class, () -> connect(context, server, only)).getMessage();
+        String lower = String.valueOf(why).toLowerCase(Locale.ROOT);
+        assertTrue(lower.contains("no cipher suites in common") || lower.contains("no common named group"), why);
     }
 
     @TempDir
@@ -99,7 +106,7 @@ class TlsInteropTest {
         };
         try (TlsContext context = TlsContext.create(trusted)) {
             if (outsideFips(suite)) {
-                assertThrows(SSLException.class, () -> connect(context, server, only));
+                assertNothingInCommon(context, server, only);
                 return;
             }
             Pair pair = connect(context, server, only);
@@ -143,7 +150,7 @@ class TlsInteropTest {
         };
         try (TlsContext context = TlsContext.create(trusted)) {
             if (outsideFips(group)) {
-                assertThrows(SSLException.class, () -> connect(context, server, only));
+                assertNothingInCommon(context, server, only);
                 return;
             }
             Pair pair = connect(context, server, only);
