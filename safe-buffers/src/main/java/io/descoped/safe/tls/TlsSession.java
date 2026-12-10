@@ -144,8 +144,8 @@ public final class TlsSession implements AutoCloseable {
      * takes was negotiated.
      *
      * @return {@link Handshake#DONE}, or {@link Handshake#WANT_READ} for more data from the server
-     * @throws SSLHandshakeException if the handshake fails, the certificate or a server without the hybrid among the
-     *                               reasons
+     * @throws SSLHandshakeException if the handshake fails, the certificate or a server without a hybrid the context
+     *                               requires among the reasons
      */
     public Handshake handshake() throws SSLHandshakeException {
         checkOpen();
@@ -164,10 +164,7 @@ public final class TlsSession implements AutoCloseable {
             if (verify != OpenSsl.X509_V_OK) {
                 throw new SSLHandshakeException("The server's certificate is not accepted: " + verifyError(verify));
             }
-            throw new SSLHandshakeException("The TLS handshake failed: " + ssl.errors() + (required.isEmpty() ? ""
-                    : "; one possible cause: this context takes only the hybrid key exchange " + hybrids()
-                    + (required.size() == 1 ? ", and a server that does not take it is refused"
-                    : ", and a server that takes neither is refused")));
+            throw new SSLHandshakeException("The TLS handshake failed: " + ssl.errors() + requiredHint());
         } finally {
             Reference.reachabilityFence(this);
         }
@@ -195,6 +192,17 @@ public final class TlsSession implements AutoCloseable {
     /** The required hybrids, for a message: {@code X25519MLKEM768}, or {@code X25519MLKEM768 or SecP384r1MLKEM1024}. */
     private String hybrids() {
         return String.join(" or ", required);
+    }
+
+    /** For a failed handshake in a context that requires a hybrid, that requirement as a possible cause; else empty. */
+    private String requiredHint() {
+        if (required.isEmpty()) {
+            return "";
+        }
+        String refused = required.size() == 1 ? "a server that does not take it is refused"
+                : "a server that takes neither is refused";
+        return "; one possible cause: this context takes only the hybrid key exchange " + hybrids() + ", and "
+                + refused;
     }
 
     private String verifyError(long code) {

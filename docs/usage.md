@@ -43,7 +43,7 @@ Capability | What it covers | OpenSSL
 `RSA`, `EC_P256`, `ED25519` | `SigningKey`s of each kind | 3.0
 `ML_DSA` | `SigningKey`s of ML-DSA (FIPS 204), post-quantum, in its three parameter sets | 3.5
 `TLS` | `TlsContext` and `TlsSession` | 3.0
-`HYBRID_TLS` | TLS 1.3's hybrid post-quantum key exchange X25519MLKEM768, which every `TlsContext` then offers | 3.5
+`HYBRID_TLS` | TLS 1.3's hybrid post-quantum key exchange X25519MLKEM768, which every `TlsContext` then offers, except one created with `REQUIRE_ML_KEM_1024` | 3.5
 `HYBRID_TLS_ML_KEM_1024` | TLS 1.3's hybrid post-quantum key exchange SecP384r1MLKEM1024 (ECDH on P-384 with ML-KEM-1024), which every `TlsContext` then offers, and one created with `REQUIRE_ML_KEM_1024` takes alone | 3.5
 
 An application that needs a capability asks for it once at startup, so that a platform without it fails there, with one
@@ -354,11 +354,12 @@ The callbacks are a `Function` and a `Consumer`, so the loops around the session
 - TLS 1.3 and 1.2, or TLS 1.3 only with `TlsContext.create(caFile, TlsContext.Version.TLS_1_3)`, which refuses a
   server that speaks only TLS 1.2. AES-GCM or ChaCha20-Poly1305 only, 256-bit keys first and AES-128-GCM last; no
   renegotiation, no compression.
-- The key exchange is ECDHE: X25519, P-256, X448, P-521 and P-384. TLS 1.3 also offers, first, the hybrid
-  post-quantum X25519MLKEM768 where `Capability.HYBRID_TLS` is available, and SecP384r1MLKEM1024 where
-  `Capability.HYBRID_TLS_ML_KEM_1024` is (both OpenSSL 3.5 or later), in OpenSSL 3.5's default order
-  ([Post-quantum security](post-quantum.md)); an application that must have one requires it at startup. A server
-  with neither then gets a classical group. A context that must never fall back takes the hybrids alone:
+- The key exchange is ECDHE: X25519 first, then P-256, X448, P-384 and P-521. TLS 1.3 also offers, before them,
+  the hybrid post-quantum X25519MLKEM768 where `Capability.HYBRID_TLS` is available, then SecP384r1MLKEM1024 where
+  `Capability.HYBRID_TLS_ML_KEM_1024` is (both OpenSSL 3.5 or later; [Post-quantum security](post-quantum.md)); the
+  curves after them follow OpenSSL 3.5's default order and key shares. An application that must have one requires
+  it at startup. A server with neither then gets a classical group. A context that must never fall back takes the
+  hybrids alone:
   `TlsContext.create(caFile, TlsContext.Version.TLS_1_3, TlsContext.KeyExchange.REQUIRE_HYBRID)`. Without
   `HYBRID_TLS`, creating it throws `SafeBuffersException`; a server that takes neither hybrid fails the handshake
   (`SSLHandshakeException`, which says so); and the session checks, once the handshake is done, that a hybrid is

@@ -66,7 +66,7 @@ public enum Capability {
     TLS("TLS", 0x30000000L, TlsSettings::selfTest),
     /**
      * TLS 1.3's hybrid post-quantum key exchange X25519MLKEM768 (X25519 with ML-KEM-768, FIPS 203), which every
-     * {@code TlsContext} then offers. OpenSSL 3.5 or later.
+     * {@code TlsContext} then offers, except one that requires ML-KEM-1024. OpenSSL 3.5 or later.
      */
     HYBRID_TLS("TLS's hybrid post-quantum key exchange X25519MLKEM768", 0x30500000L, TlsSettings::hybridSelfTest),
     /**

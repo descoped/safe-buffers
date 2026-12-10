@@ -223,7 +223,16 @@ class TlsSessionTest {
             Pair pair = new Pair(client, server);
             serverGroups(pair, "SecP384r1MLKEM1024");
             pair.handshake();
+            assertRoundTrip(pair, client);
         }
+    }
+
+    /** A message the client writes after the handshake reaches the server. */
+    private static void assertRoundTrip(Pair pair, TlsSession client) throws IOException {
+        client.write(direct("hello".getBytes(StandardCharsets.US_ASCII)));
+        pair.toServer();
+        pair.serverApp.flip();
+        assertEquals("hello", StandardCharsets.US_ASCII.decode(pair.serverApp).toString());
     }
 
     /**
@@ -237,6 +246,7 @@ class TlsSessionTest {
             serverGroups(pair, "SecP384r1MLKEM1024");
             if (Capability.HYBRID_TLS_ML_KEM_1024.isAvailable()) {
                 pair.handshake();
+                assertRoundTrip(pair, client);
             } else {
                 SSLException refused = assertThrows(SSLException.class, pair::handshake);
                 assertTrue(refused.getMessage().toLowerCase(Locale.ROOT).contains("no common named group"),
@@ -257,10 +267,7 @@ class TlsSessionTest {
             Pair pair = new Pair(client, server);
             serverGroups(pair, groups.split(":"));
             pair.handshake();
-            client.write(direct("hello".getBytes(StandardCharsets.US_ASCII)));
-            pair.toServer();
-            pair.serverApp.flip();
-            assertEquals("hello", StandardCharsets.US_ASCII.decode(pair.serverApp).toString());
+            assertRoundTrip(pair, client);
         }
     }
 

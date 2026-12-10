@@ -202,11 +202,12 @@ public final class TlsSettings {
             MemorySegment name = arena.allocateFrom(group);
             MemorySegment keygen = call(() -> (MemorySegment) ssl.pkeyCtxNewFromName.invokeExact(MemorySegment.NULL,
                     name, MemorySegment.NULL));
-            kemCheck(ssl, group,!keygen.equals(MemorySegment.NULL), "has no key management");
+            kemCheck(ssl, group, !keygen.equals(MemorySegment.NULL), "has no key management");
             try {
-                kemCheck(ssl, group,call(() -> (int) ssl.pkeyKeygenInit.invokeExact(keygen)) == 1, "cannot start a key");
+                kemCheck(ssl, group, call(() -> (int) ssl.pkeyKeygenInit.invokeExact(keygen)) == 1,
+                        "cannot start a key");
                 MemorySegment slot = arena.allocate(ADDRESS);
-                kemCheck(ssl, group,call(() -> (int) ssl.pkeyGenerate.invokeExact(keygen, slot)) == 1,
+                kemCheck(ssl, group, call(() -> (int) ssl.pkeyGenerate.invokeExact(keygen, slot)) == 1,
                         "cannot generate a key");
                 pkey = slot.get(ADDRESS, 0);
             } finally {
@@ -222,26 +223,27 @@ public final class TlsSettings {
                     MemorySegment.NULL));
             MemorySegment encaps = encapsulating;
             MemorySegment decaps = decapsulating;
-            kemCheck(ssl, group,!encaps.equals(MemorySegment.NULL) && !decaps.equals(MemorySegment.NULL),
+            kemCheck(ssl, group, !encaps.equals(MemorySegment.NULL) && !decaps.equals(MemorySegment.NULL),
                     "has no context for its key");
-            kemCheck(ssl, group,call(() -> (int) ssl.pkeyEncapsulateInit.invokeExact(encaps, MemorySegment.NULL)) == 1
+            kemCheck(ssl, group,
+                    call(() -> (int) ssl.pkeyEncapsulateInit.invokeExact(encaps, MemorySegment.NULL)) == 1
                     && call(() -> (int) ssl.pkeyDecapsulateInit.invokeExact(decaps, MemorySegment.NULL)) == 1,
                     "cannot start an encapsulation");
             MemorySegment wrappedLength = arena.allocate(JAVA_LONG);
             MemorySegment secretLength = arena.allocate(JAVA_LONG);
-            kemCheck(ssl, group,call(() -> (int) ssl.pkeyEncapsulate.invokeExact(encaps, MemorySegment.NULL, wrappedLength,
-                    MemorySegment.NULL, secretLength)) == 1, "gives no sizes");
+            kemCheck(ssl, group, call(() -> (int) ssl.pkeyEncapsulate.invokeExact(encaps, MemorySegment.NULL,
+                    wrappedLength, MemorySegment.NULL, secretLength)) == 1, "gives no sizes");
             MemorySegment wrapped = arena.allocate(wrappedLength.get(JAVA_LONG, 0));
             MemorySegment sent = arena.allocate(secretLength.get(JAVA_LONG, 0));
             MemorySegment received = arena.allocate(secretLength.get(JAVA_LONG, 0));
             MemorySegment receivedLength = arena.allocateFrom(JAVA_LONG, received.byteSize());
             try {
-                kemCheck(ssl, group,call(() -> (int) ssl.pkeyEncapsulate.invokeExact(encaps, wrapped, wrappedLength, sent,
-                        secretLength)) == 1, "cannot encapsulate");
+                kemCheck(ssl, group, call(() -> (int) ssl.pkeyEncapsulate.invokeExact(encaps, wrapped, wrappedLength,
+                        sent, secretLength)) == 1, "cannot encapsulate");
                 long length = wrappedLength.get(JAVA_LONG, 0);
-                kemCheck(ssl, group,call(() -> (int) ssl.pkeyDecapsulate.invokeExact(decaps, received, receivedLength,
-                        wrapped, length)) == 1, "cannot decapsulate");
-                kemCheck(ssl, group,secretLength.get(JAVA_LONG, 0) == receivedLength.get(JAVA_LONG, 0)
+                kemCheck(ssl, group, call(() -> (int) ssl.pkeyDecapsulate.invokeExact(decaps, received,
+                        receivedLength, wrapped, length)) == 1, "cannot decapsulate");
+                kemCheck(ssl, group, secretLength.get(JAVA_LONG, 0) == receivedLength.get(JAVA_LONG, 0)
                         && sent.asSlice(0, secretLength.get(JAVA_LONG, 0)).mismatch(
                         received.asSlice(0, receivedLength.get(JAVA_LONG, 0))) == -1,
                         "gives the two sides different secrets");

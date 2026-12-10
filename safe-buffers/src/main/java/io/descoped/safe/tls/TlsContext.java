@@ -27,10 +27,10 @@ import static io.descoped.safe.internal.OpenSsl.call;
  * <ul>
  *     <li>TLS 1.3, and TLS 1.2 unless the context is created for {@link Version#TLS_1_3} only, with AES-GCM or
  *     ChaCha20-Poly1305 only, 256-bit keys first and AES-128-GCM last; no renegotiation, no compression. The key
- *     exchange is ECDHE (X25519, P-256, X448, P-384, P-521) and, first, where the platform's OpenSSL has them
- *     (OpenSSL 3.5 or later), the hybrid post-quantum X25519MLKEM768 ({@link Capability#HYBRID_TLS}) and
- *     SecP384r1MLKEM1024 ({@link Capability#HYBRID_TLS_ML_KEM_1024}), in OpenSSL 3.5's default order; no finite-field
- *     DHE. A context created with {@link KeyExchange#REQUIRE_HYBRID} offers the hybrids alone, and one created with
+ *     exchange is ECDHE (X25519 first, then P-256, X448, P-384 and P-521) and, before it, where the platform's OpenSSL
+ *     has them (OpenSSL 3.5 or later), the hybrid post-quantum X25519MLKEM768 ({@link Capability#HYBRID_TLS}), then
+ *     SecP384r1MLKEM1024 ({@link Capability#HYBRID_TLS_ML_KEM_1024}); no finite-field DHE. A context created with
+ *     {@link KeyExchange#REQUIRE_HYBRID} offers the hybrids alone, and one created with
  *     {@link KeyExchange#REQUIRE_ML_KEM_1024} SecP384r1MLKEM1024 alone.
  *     The library sets these, so they are the same on every platform, whatever the system's OpenSSL configuration
  *     says.
@@ -182,6 +182,8 @@ public final class TlsContext implements AutoCloseable {
         TlsSettings.Groups groups;
         switch (keyExchange) {
             case REQUIRE_HYBRID -> {
+                // On purpose even where SecP384r1MLKEM1024 alone is available: this mode promises X25519MLKEM768, the
+                // hybrid servers take most, and a platform with only the other one asks for REQUIRE_ML_KEM_1024
                 Capability.require(Capability.TLS, Capability.HYBRID_TLS);
                 groups = TlsSettings.Groups.HYBRID_ONLY;
             }
