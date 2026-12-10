@@ -8,7 +8,32 @@
 All notable changes. All modules share one version, which follows semantic versioning: a breaking change is listed
 under "Breaking" in its release, with what to do ([versions](https://github.com/descoped/safe-buffers-project/blob/main/docs/compatibility.md)).
 
-## 0.1.1
+## 0.2.0
+
+### Breaking
+
+What 0.1.0 did that this release does differently, and what to do. The version promise covers exception messages
+too, so a changed message is listed even where its meaning is the same.
+
+- **New enum constants.** `SigningKey.Type` and `SignatureAlgorithm` have `ML_DSA_44`, `ML_DSA_65` and `ML_DSA_87`.
+  Code that switches over either without a `default` no longer compiles: add the new cases, or a `default`.
+- **Changed messages** (`IllegalArgumentException` as before):
+  - A key of a kind not read: "An RSA, EC P-256 or Ed25519 key is read; this one is OpenSSL's kind *n*" is now
+    "An RSA, EC P-256, Ed25519 or ML-DSA key is read; this one is OpenSSL's kind *n*". An ML-DSA key, which 0.1.0
+    refused this way, is now read where `Capability.ML_DSA` is available.
+  - A JWK of another kty: "The JWK's kty is not one of [RSA, EC, OKP]" is now "The JWK's kty is not one of [RSA, EC,
+    OKP, AKP]".
+  - `SigningKey.generate(Type.RSA)`: "… generate an EC_P256 or ED25519 key" is now "… generate an EC_P256, ED25519
+    or ML-DSA key".
+  - On Linux, no OpenSSL 3 found: the message ends with "; OpenSSL 4 (libssl.so.4) is not supported by this version
+    of safe-buffers".
+
+  Code that matches these messages, which the promise covers but which is rarely worth doing, matches the new text.
+- **Refusals move earlier.** Every operation checks its `Capability` first (see Changed). On a platform whose OpenSSL
+  lacks an algorithm, an operation that 0.1.0 started and that failed inside OpenSSL now fails before it starts, with
+  a `SafeBuffersException` that names the capability and the reason. A capability is refused only where its
+  self-test fails, that is, where OpenSSL lacks the algorithm or gives a wrong answer. To fail at startup instead,
+  call `Capability.require(...)` with what the application needs.
 
 ### Added
 
@@ -27,8 +52,8 @@ under "Breaking" in its release, with what to do ([versions](https://github.com/
   `ML_DSA_44`, `ML_DSA_65` and `ML_DSA_87`, signing with `SignatureAlgorithm` `ML_DSA_44`, `ML_DSA_65` and
   `ML_DSA_87` (JOSE's `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`, RFC 9964). A key is generated, read as PKCS#8 in any
   of RFC 9881's forms (seed, expanded key, or both, which must agree), or read as an AKP JWK (RFC 9964). It signs
-  pure ML-DSA with the empty context, hedged; the JDK verifies with `Signature.getInstance("ML-DSA")`. Code that
-  switches over `SigningKey.Type` or `SignatureAlgorithm` without a `default` must add the new constants to compile
+  pure ML-DSA with the empty context, hedged; the JDK verifies with `Signature.getInstance("ML-DSA")`. Where the
+  NSA's CNSA 2.0 applies, use ML-DSA-87
   ([Post-quantum security](https://github.com/descoped/safe-buffers-project/blob/main/docs/post-quantum.md)).
 
 ### Changed
