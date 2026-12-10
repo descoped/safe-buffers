@@ -39,7 +39,7 @@ Versions follow [semantic versioning](https://semver.org/), from 0.1.0. What is 
 public type and member of the exported packages `io.descoped.safe`, `io.descoped.safe.crypto`, `io.descoped.safe.tls`
 and `io.descoped.safe.test.support`, with its documented behaviour), the configuration keys and their values, and the
 exception types and messages. `io.descoped.safe.internal` is not exported and not covered. A release that breaks any
-of these raises the minor version (0.1.x to 0.2.0); anything else, a fix or an addition, raises the patch version.
+of these raises the minor version (0.2.x to 0.3.0); anything else, a fix or an addition, raises the patch version.
 
 A breaking change is named in the [CHANGELOG](../CHANGELOG.md), under "Breaking" in that release's section, with what
 to do. Stronger minimums (more iterations, a longer salt) count as breaking. There are no deprecation periods: what
@@ -58,7 +58,7 @@ that has safe-buffers through more than one library chooses the version itself:
         <dependency>
             <groupId>io.descoped.safe</groupId>
             <artifactId>safe-buffers</artifactId>
-            <version>0.1.0</version>
+            <version>0.2.0</version>
         </dependency>
     </dependencies>
 </dependencyManagement>

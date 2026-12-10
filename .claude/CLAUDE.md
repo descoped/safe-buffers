@@ -19,11 +19,11 @@ outside this repository, as are plans and work notes: the repository holds only 
 | Module | JPMS module | Role |
 |---|---|---|
 | `safe-buffers-project` (root) | n/a | parent and aggregator, published as the parent POM |
-| `safe-buffers` | `io.descoped.safe` | `Secret`, `SecretMemory`, `Utf8`, `SecretBase64` and `SafeBuffersException` (`io.descoped.safe`); SHA-256, HMAC-SHA256, AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id, random bytes and `SigningKey` (PS256, RS256, ES256, EdDSA) (`io.descoped.safe.crypto`); TLS through OpenSSL, and `ClientKeyManager` and `SigningKeyProvider` for mutual TLS in the JDK's TLS with a key in OpenSSL (`io.descoped.safe.tls`); the slabs, libc, the OpenSSL binding and UTF-8 in `io.descoped.safe.internal`, exported to no module |
+| `safe-buffers` | `io.descoped.safe` | `Secret`, `SecretMemory`, `Utf8`, `SecretBase64` and `SafeBuffersException` (`io.descoped.safe`); SHA-256, HMAC-SHA256, AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id, random bytes, `SigningKey` (PS256, RS256, ES256, EdDSA, and post-quantum ML-DSA-44, -65 and -87) and `Capability`, what the platform's OpenSSL can do, proved by self-tests (`io.descoped.safe.crypto`); TLS through OpenSSL, which can require the hybrid post-quantum key exchange, and `ClientKeyManager` and `SigningKeyProvider` for mutual TLS in the JDK's TLS with a key in OpenSSL (`io.descoped.safe.tls`); the slabs, libc, the OpenSSL binding and UTF-8 in `io.descoped.safe.internal`, exported to no module |
 | `safe-buffers-test-support` | `io.descoped.safe.test.support` | the canary heap-dump harness (`HeapCanary`, `HeapDump`, `CanaryScan`), published for users' test scope |
 | `safe-buffers-coverage` | n/a | one JaCoCo report over every module, for SonarCloud; never published |
 
-0.1.0 is the first release.
+0.1.0 is the first release; 0.2.0 added ML-DSA, `Capability` and the require-hybrid TLS mode.
 
 ## Invariants (never violate)
 

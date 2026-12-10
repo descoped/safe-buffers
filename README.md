@@ -71,7 +71,7 @@ safe-buffers is on Maven Central, Maven's default repository, so nothing but the
 <dependency>
     <groupId>io.descoped.safe</groupId>
     <artifactId>safe-buffers</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
 </dependency>
 ```
 
@@ -81,7 +81,7 @@ The canary heap-dump harness, for your own tests that a path keeps a secret off 
 <dependency>
     <groupId>io.descoped.safe</groupId>
     <artifactId>safe-buffers-test-support</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <scope>test</scope>
 </dependency>
 ```
