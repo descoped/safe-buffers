@@ -80,7 +80,7 @@ jobs:
   # checking a refusal instead. Coverage and SonarCloud run here, where the most code runs.
   openssl:
     name: Build (OpenSSL 3.5)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     container:
       image: maven:3-eclipse-temurin-25-resolute
@@ -131,7 +131,7 @@ jobs:
   # with it. In the image `just linux-newest` uses: Ubuntu 26.04, with its OpenSSL 3.5.
   newest-jdk:
     name: Build (JDK 27)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     container:
       image: maven:3-eclipse-temurin-27-resolute
