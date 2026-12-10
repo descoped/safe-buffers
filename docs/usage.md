@@ -44,6 +44,7 @@ Capability | What it covers | OpenSSL
 `ML_DSA` | `SigningKey`s of ML-DSA (FIPS 204), post-quantum, in its three parameter sets | 3.5
 `TLS` | `TlsContext` and `TlsSession` | 3.0
 `HYBRID_TLS` | TLS 1.3's hybrid post-quantum key exchange X25519MLKEM768, which every `TlsContext` then offers | 3.5
+`HYBRID_TLS_ML_KEM_1024` | TLS 1.3's hybrid post-quantum key exchange SecP384r1MLKEM1024 (ECDH on P-384 with ML-KEM-1024), which every `TlsContext` then offers, and one created with `REQUIRE_ML_KEM_1024` takes alone | 3.5
 
 An application that needs a capability asks for it once at startup, so that a platform without it fails there, with one
 message that says what is missing and why, and not at its first request:
@@ -353,14 +354,17 @@ The callbacks are a `Function` and a `Consumer`, so the loops around the session
 - TLS 1.3 and 1.2, or TLS 1.3 only with `TlsContext.create(caFile, TlsContext.Version.TLS_1_3)`, which refuses a
   server that speaks only TLS 1.2. AES-GCM or ChaCha20-Poly1305 only, 256-bit keys first and AES-128-GCM last; no
   renegotiation, no compression.
-- The key exchange is ECDHE: X25519, P-256, X448, P-521 and P-384. Where `Capability.HYBRID_TLS` is available
-  (OpenSSL 3.5 or later), TLS 1.3 also offers the hybrid post-quantum X25519MLKEM768, in OpenSSL's own order
-  ([Post-quantum security](post-quantum.md)); an application that must have it requires it at startup.
-  A server without it then gets a classical group. A context that must never fall back takes the hybrid alone:
+- The key exchange is ECDHE: X25519, P-256, X448, P-521 and P-384. TLS 1.3 also offers, first, the hybrid
+  post-quantum X25519MLKEM768 where `Capability.HYBRID_TLS` is available, and SecP384r1MLKEM1024 where
+  `Capability.HYBRID_TLS_ML_KEM_1024` is (both OpenSSL 3.5 or later), in OpenSSL 3.5's default order
+  ([Post-quantum security](post-quantum.md)); an application that must have one requires it at startup. A server
+  with neither then gets a classical group. A context that must never fall back takes the hybrids alone:
   `TlsContext.create(caFile, TlsContext.Version.TLS_1_3, TlsContext.KeyExchange.REQUIRE_HYBRID)`. Without
-  `HYBRID_TLS`, creating it throws `SafeBuffersException`; a server that does not take the hybrid fails the handshake
-  (`SSLHandshakeException`, which says so); and the session checks, once the handshake is done, that the hybrid is
-  the group negotiated. With `Version.TLS_1_2`, which has no hybrid, it is an `IllegalArgumentException`.
+  `HYBRID_TLS`, creating it throws `SafeBuffersException`; a server that takes neither hybrid fails the handshake
+  (`SSLHandshakeException`, which says so); and the session checks, once the handshake is done, that a hybrid is
+  the group negotiated. `TlsContext.KeyExchange.REQUIRE_ML_KEM_1024` does the same with SecP384r1MLKEM1024 alone,
+  and needs `HYBRID_TLS_ML_KEM_1024`. With `Version.TLS_1_2`, which has no hybrid, either is an
+  `IllegalArgumentException`.
   Finite-field DHE is not offered: every TLS 1.3 server must support P-256, and in this library's tests some TLS 1.3
   handshakes over it with the JDK's server failed (up to 8 in 1,000), while none over an elliptic curve did.
 - **The same on every platform.** The library sets the versions, the ciphers and the groups, and an OpenSSL
@@ -368,8 +372,7 @@ The callbacks are a `Function` and a `Consumer`, so the loops around the session
   configuration (`openssl.cnf`, a distribution's crypto policy) does not change the ciphers or the groups, and can
   only raise the security level, not lower it. That is on purpose: a connection gets the same protection, the
   hybrid key exchange included, wherever it runs, and an administrator cannot narrow its ciphers or groups. Where
-  `Capability.HYBRID_TLS` is not available, the groups are those five curves, and one that the loaded providers lack
-  is left out.
+  neither hybrid is available, the groups are those five curves, and one that the loaded providers lack is left out.
 - **Tested against the JDK's TLS** on JDK 25 and the newest JDK, with OpenSSL 3.0 and 3.5: every cipher suite, group
   and kind of server certificate (P-256, P-384, RSA, Ed25519) that the client offers reaches a JDK server that takes
   only that one, and the JDK's CBC and finite-field DHE suites, which the client does not offer, are refused.

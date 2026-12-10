@@ -8,6 +8,35 @@
 All notable changes. All modules share one version, which follows semantic versioning: a breaking change is listed
 under "Breaking" in its release, with what to do ([versions](https://github.com/descoped/safe-buffers-project/blob/main/docs/compatibility.md)).
 
+## 0.3.0
+
+### Breaking
+
+- **New enum constants.** `TlsContext.KeyExchange` has `REQUIRE_ML_KEM_1024`, and `Capability` has
+  `HYBRID_TLS_ML_KEM_1024`. Code that switches over either without a `default` no longer compiles: add the new
+  cases, or a `default`.
+- **Changed messages** (the same exception type as before): where `HYBRID_TLS_ML_KEM_1024` is available, a
+  `REQUIRE_HYBRID` context's failed handshake ends "this context takes only the hybrid key exchange X25519MLKEM768 or
+  SecP384r1MLKEM1024, and a server that takes neither is refused", and its check of the negotiated group says "not
+  the hybrid X25519MLKEM768 or SecP384r1MLKEM1024 this context requires". Elsewhere they are as before.
+
+### Added
+
+- `TlsContext.KeyExchange.REQUIRE_ML_KEM_1024`: a TLS 1.3 context that takes only the hybrid SecP384r1MLKEM1024,
+  ECDH on P-384 with ML-KEM-1024 (FIPS 203, security category 5), and refuses any server without it. ML-KEM-1024 is
+  the parameter set the NSA's CNSA 2.0 requires for key establishment
+  ([Post-quantum security](https://github.com/descoped/safe-buffers-project/blob/main/docs/post-quantum.md)).
+- `Capability.HYBRID_TLS_ML_KEM_1024`, proved by its own self-test (the group is accepted, and a key encapsulates and
+  decapsulates the same secret), on OpenSSL 3.5 or later.
+
+### Changed
+
+- `PREFER_HYBRID`, the default, and `REQUIRE_HYBRID` also offer SecP384r1MLKEM1024, after X25519MLKEM768, where
+  `HYBRID_TLS_ML_KEM_1024` is available, so they reach a server that takes only that hybrid. It gets no key share in
+  the first message (its share is 1665 bytes): a server that wants it asks for it, at the cost of a round trip. The
+  rest of the default groups and key shares are as before, now written out rather than taken from OpenSSL's
+  `DEFAULT` list.
+
 ## 0.2.0
 
 Post-quantum signatures, a TLS mode that uses only the post-quantum key exchange, and a library that says at startup

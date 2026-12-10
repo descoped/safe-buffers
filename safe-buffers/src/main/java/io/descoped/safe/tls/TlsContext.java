@@ -11,6 +11,8 @@ import java.lang.foreign.MemorySegment;
 import java.lang.ref.Cleaner;
 import java.lang.ref.Reference;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReadWriteLock;
@@ -25,9 +27,11 @@ import static io.descoped.safe.internal.OpenSsl.call;
  * <ul>
  *     <li>TLS 1.3, and TLS 1.2 unless the context is created for {@link Version#TLS_1_3} only, with AES-GCM or
  *     ChaCha20-Poly1305 only, 256-bit keys first and AES-128-GCM last; no renegotiation, no compression. The key
- *     exchange is ECDHE (X25519, P-256, X448, P-521, P-384) and, where the platform's OpenSSL has it
- *     ({@link Capability#HYBRID_TLS}, OpenSSL 3.5 or later), the hybrid post-quantum X25519MLKEM768, in OpenSSL's own
- *     order; no finite-field DHE. A context created with {@link KeyExchange#REQUIRE_HYBRID} offers the hybrid alone.
+ *     exchange is ECDHE (X25519, P-256, X448, P-384, P-521) and, first, where the platform's OpenSSL has them
+ *     (OpenSSL 3.5 or later), the hybrid post-quantum X25519MLKEM768 ({@link Capability#HYBRID_TLS}) and
+ *     SecP384r1MLKEM1024 ({@link Capability#HYBRID_TLS_ML_KEM_1024}), in OpenSSL 3.5's default order; no finite-field
+ *     DHE. A context created with {@link KeyExchange#REQUIRE_HYBRID} offers the hybrids alone, and one created with
+ *     {@link KeyExchange#REQUIRE_ML_KEM_1024} SecP384r1MLKEM1024 alone.
  *     The library sets these, so they are the same on every platform, whatever the system's OpenSSL configuration
  *     says.
  *     OpenSSL clears decrypted data from its buffers once it is handed over ({@code SSL_OP_CLEANSE_PLAINTEXT}).</li>
@@ -56,19 +60,27 @@ public final class TlsContext implements AutoCloseable {
         TLS_1_3
     }
 
-    /** Whether a context only takes the hybrid post-quantum key exchange. */
+    /** Whether a context only takes a hybrid post-quantum key exchange, and which. */
     public enum KeyExchange {
         /**
-         * The hybrid X25519MLKEM768 first where {@link Capability#HYBRID_TLS} is available, and the elliptic curves for
-         * servers without it, or everywhere else: the most servers.
+         * The hybrids first, X25519MLKEM768 where {@link Capability#HYBRID_TLS} is available and SecP384r1MLKEM1024
+         * where {@link Capability#HYBRID_TLS_ML_KEM_1024} is, and the elliptic curves for servers without either, or
+         * everywhere else: the most servers.
          */
         PREFER_HYBRID,
         /**
-         * The hybrid X25519MLKEM768 only, so that no connection's keys rest on classical cryptography alone: a server
-         * that does not take it is refused, and so is a platform without {@link Capability#HYBRID_TLS}, when the
-         * context is created. TLS 1.3 only, since TLS 1.2 has no hybrid.
+         * A hybrid only, so that no connection's keys rest on classical cryptography alone: X25519MLKEM768, and
+         * SecP384r1MLKEM1024 where {@link Capability#HYBRID_TLS_ML_KEM_1024} is available. A server that takes neither
+         * is refused, and so is a platform without {@link Capability#HYBRID_TLS}, when the context is created. TLS 1.3
+         * only, since TLS 1.2 has no hybrid.
          */
-        REQUIRE_HYBRID
+        REQUIRE_HYBRID,
+        /**
+         * The hybrid SecP384r1MLKEM1024 only: ECDH on P-384 with ML-KEM-1024, the parameter set CNSA 2.0 requires. A
+         * server that does not take it is refused, and so is a platform without
+         * {@link Capability#HYBRID_TLS_ML_KEM_1024}, when the context is created. TLS 1.3 only.
+         */
+        REQUIRE_ML_KEM_1024
     }
 
     /** OpenSSL's level 2: 112 bits of security. */
@@ -78,15 +90,16 @@ public final class TlsContext implements AutoCloseable {
 
     private final OpenSsl ssl;
     private final MemorySegment ctx;
-    private final KeyExchange keyExchange;
+    /** The groups a session's handshake must have negotiated one of; empty if any. */
+    private final List<String> required;
     private final Free free;
     private final Cleaner.Cleanable cleanable;
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
 
-    private TlsContext(OpenSsl ssl, MemorySegment ctx, KeyExchange keyExchange) {
+    private TlsContext(OpenSsl ssl, MemorySegment ctx, List<String> required) {
         this.ssl = ssl;
         this.ctx = ctx;
-        this.keyExchange = keyExchange;
+        this.required = List.copyOf(required);
         this.free = new Free(ssl, ctx, new AtomicBoolean());
         this.cleanable = CLEANER.register(this, free);
     }
@@ -140,31 +153,52 @@ public final class TlsContext implements AutoCloseable {
      *
      * @param caFile      a PEM file of the only certificates to trust, or {@code null} for the system's
      * @param minimum     the oldest TLS version to allow
-     * @param keyExchange whether only the hybrid post-quantum key exchange is taken
+     * @param keyExchange whether only a hybrid post-quantum key exchange is taken, and which
      * @return the context, to close when no more sessions are opened from it
      * @throws SafeBuffersException     if {@link Capability#TLS} is not available, or {@link Capability#HYBRID_TLS}
-     *                                  for {@link KeyExchange#REQUIRE_HYBRID}, or the CA file cannot be applied
-     * @throws IllegalArgumentException for {@link KeyExchange#REQUIRE_HYBRID} with {@link Version#TLS_1_2}, which has
-     *                                  no hybrid
+     *                                  for {@link KeyExchange#REQUIRE_HYBRID}, or
+     *                                  {@link Capability#HYBRID_TLS_ML_KEM_1024} for
+     *                                  {@link KeyExchange#REQUIRE_ML_KEM_1024}, or the CA file cannot be applied
+     * @throws IllegalArgumentException for {@link KeyExchange#REQUIRE_HYBRID} or
+     *                                  {@link KeyExchange#REQUIRE_ML_KEM_1024} with {@link Version#TLS_1_2}, which
+     *                                  has no hybrid
      * @throws NullPointerException     if {@code minimum} or {@code keyExchange} is {@code null}
      */
     public static TlsContext create(@Nullable Path caFile, Version minimum, KeyExchange keyExchange) {
         Objects.requireNonNull(minimum, "minimum");
         Objects.requireNonNull(keyExchange, "keyExchange");
-        boolean hybridOnly = keyExchange == KeyExchange.REQUIRE_HYBRID;
-        if (hybridOnly && minimum != Version.TLS_1_3) {
+        if (keyExchange != KeyExchange.PREFER_HYBRID && minimum != Version.TLS_1_3) {
             throw new IllegalArgumentException("The hybrid key exchange is TLS 1.3's: a context that requires it allows"
                     + " TLS 1.3 only (Version.TLS_1_3)");
         }
-        TlsSettings.Groups groups;
-        if (hybridOnly) {
-            Capability.require(Capability.TLS, Capability.HYBRID_TLS);
-            groups = TlsSettings.Groups.HYBRID_ONLY;
-        } else {
-            Capability.require(Capability.TLS);
-            groups = Capability.HYBRID_TLS.isAvailable() ? TlsSettings.Groups.OPENSSL_DEFAULT
-                    : TlsSettings.Groups.CURVES;
+        // The hybrids the self-tests proved, X25519MLKEM768 first: decided once, never by what OpenSSL accepts here
+        List<String> hybrids = new ArrayList<>(2);
+        if (Capability.HYBRID_TLS.isAvailable()) {
+            hybrids.add(TlsSettings.HYBRID);
         }
+        if (Capability.HYBRID_TLS_ML_KEM_1024.isAvailable()) {
+            hybrids.add(TlsSettings.HYBRID_1024);
+        }
+        TlsSettings.Groups groups;
+        switch (keyExchange) {
+            case REQUIRE_HYBRID -> {
+                Capability.require(Capability.TLS, Capability.HYBRID_TLS);
+                groups = TlsSettings.Groups.HYBRID_ONLY;
+            }
+            case REQUIRE_ML_KEM_1024 -> {
+                Capability.require(Capability.TLS, Capability.HYBRID_TLS_ML_KEM_1024);
+                groups = TlsSettings.Groups.ML_KEM_1024_ONLY;
+            }
+            default -> {
+                Capability.require(Capability.TLS);
+                groups = hybrids.isEmpty() ? TlsSettings.Groups.CURVES : TlsSettings.Groups.HYBRID_FIRST;
+            }
+        }
+        List<String> required = switch (groups) {
+            case HYBRID_ONLY -> hybrids;
+            case ML_KEM_1024_ONLY -> List.of(TlsSettings.HYBRID_1024);
+            default -> List.of();
+        };
         OpenSsl ssl = OpenSsl.get();
         ssl.clearErrors();
         MemorySegment method = call(() -> (MemorySegment) ssl.tlsClientMethod.invokeExact());
@@ -172,7 +206,7 @@ public final class TlsContext implements AutoCloseable {
         if (ctx.equals(MemorySegment.NULL)) {
             throw new SafeBuffersException("Cannot create a TLS context: " + ssl.errors());
         }
-        TlsContext context = new TlsContext(ssl, ctx, keyExchange);
+        TlsContext context = new TlsContext(ssl, ctx, required);
         try (Arena arena = Arena.ofConfined()) {
             long oldest = minimum == Version.TLS_1_3 ? OpenSsl.TLS1_3_VERSION : OpenSsl.TLS1_2_VERSION;
             context.check(ctrl(ssl, ctx, OpenSsl.SSL_CTRL_SET_MIN_PROTO_VERSION, oldest) == 1,
@@ -190,7 +224,7 @@ public final class TlsContext implements AutoCloseable {
             long options = OpenSsl.SSL_OP_CLEANSE_PLAINTEXT | OpenSsl.SSL_OP_NO_COMPRESSION
                     | OpenSsl.SSL_OP_NO_RENEGOTIATION;
             call(() -> (long) ssl.ctxSetOptions.invokeExact(ctx, options));
-            TlsSettings.apply(ssl, ctx, groups);
+            TlsSettings.apply(ssl, ctx, groups, hybrids);
             call(() -> {
                 ssl.ctxSetVerify.invokeExact(ctx, OpenSsl.SSL_VERIFY_PEER, MemorySegment.NULL);
                 return null;
@@ -245,7 +279,7 @@ public final class TlsContext implements AutoCloseable {
 
     /** A session the caller owns and closes. */
     private TlsSession newSession(String host) {
-        return new TlsSession(ssl, ctx, host, keyExchange == KeyExchange.REQUIRE_HYBRID);
+        return new TlsSession(ssl, ctx, host, required);
     }
 
     /** Frees the context; sessions already open keep their own reference to it. Idempotent. */

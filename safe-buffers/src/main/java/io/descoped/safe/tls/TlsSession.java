@@ -11,6 +11,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.ref.Cleaner;
 import java.lang.ref.Reference;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static io.descoped.safe.internal.OpenSsl.call;
@@ -48,14 +49,17 @@ public final class TlsSession implements AutoCloseable {
     private final MemorySegment rbio;
     private final MemorySegment wbio;
     private final MemorySegment size;
-    /** {@link TlsContext.KeyExchange#REQUIRE_HYBRID}: the handshake must have negotiated the hybrid. */
-    private final boolean hybridOnly;
+    /**
+     * {@link TlsContext.KeyExchange#REQUIRE_HYBRID} and {@link TlsContext.KeyExchange#REQUIRE_ML_KEM_1024}: the hybrids
+     * the handshake must have negotiated one of; empty if any group will do.
+     */
+    private final List<String> required;
     private final Free free;
     private final Cleaner.Cleanable cleanable;
 
-    TlsSession(OpenSsl ssl, MemorySegment ctx, String host, boolean hybridOnly) {
+    TlsSession(OpenSsl ssl, MemorySegment ctx, String host, List<String> required) {
         this.ssl = ssl;
-        this.hybridOnly = hybridOnly;
+        this.required = required;
         this.size = arena.allocate(JAVA_LONG);
         ssl.clearErrors();
         session = call(() -> (MemorySegment) ssl.sslNew.invokeExact(ctx));
@@ -135,8 +139,9 @@ public final class TlsSession implements AutoCloseable {
 
     /**
      * Advances the handshake as far as the data fed so far allows. When it is done, the server's certificate has
-     * been verified against the trusted roots and the host, and in a context that requires the hybrid key exchange
-     * ({@link TlsContext.KeyExchange#REQUIRE_HYBRID}), the hybrid was negotiated.
+     * been verified against the trusted roots and the host, and in a context that requires a hybrid key exchange
+     * ({@link TlsContext.KeyExchange#REQUIRE_HYBRID}, {@link TlsContext.KeyExchange#REQUIRE_ML_KEM_1024}), a hybrid it
+     * takes was negotiated.
      *
      * @return {@link Handshake#DONE}, or {@link Handshake#WANT_READ} for more data from the server
      * @throws SSLHandshakeException if the handshake fails, the certificate or a server without the hybrid among the
@@ -159,9 +164,10 @@ public final class TlsSession implements AutoCloseable {
             if (verify != OpenSsl.X509_V_OK) {
                 throw new SSLHandshakeException("The server's certificate is not accepted: " + verifyError(verify));
             }
-            throw new SSLHandshakeException("The TLS handshake failed: " + ssl.errors() + (hybridOnly
-                    ? "; one possible cause: this context takes only the hybrid key exchange " + TlsSettings.HYBRID
-                    + ", and a server that does not take it is refused" : ""));
+            throw new SSLHandshakeException("The TLS handshake failed: " + ssl.errors() + (required.isEmpty() ? ""
+                    : "; one possible cause: this context takes only the hybrid key exchange " + hybrids()
+                    + (required.size() == 1 ? ", and a server that does not take it is refused"
+                    : ", and a server that takes neither is refused")));
         } finally {
             Reference.reachabilityFence(this);
         }
@@ -177,13 +183,18 @@ public final class TlsSession implements AutoCloseable {
         if (verify != OpenSsl.X509_V_OK) {
             throw new SSLHandshakeException("The server's certificate is not accepted: " + verifyError(verify));
         }
-        if (hybridOnly) {
+        if (!required.isEmpty()) {
             String group = TlsSettings.negotiatedGroup(ssl, session);
-            if (!TlsSettings.HYBRID.equals(group)) {
-                throw new SSLHandshakeException("The key exchange is " + group + ", not the hybrid "
-                        + TlsSettings.HYBRID + " this context requires");
+            if (!required.contains(group)) {
+                throw new SSLHandshakeException("The key exchange is " + group + ", not the hybrid " + hybrids()
+                        + " this context requires");
             }
         }
+    }
+
+    /** The required hybrids, for a message: {@code X25519MLKEM768}, or {@code X25519MLKEM768 or SecP384r1MLKEM1024}. */
+    private String hybrids() {
+        return String.join(" or ", required);
     }
 
     private String verifyError(long code) {

@@ -194,17 +194,125 @@ class TlsSessionTest {
             assertThrows(SSLException.class, () -> pair.toClient(none));
             pair.toClient(none);
             SSLHandshakeException refused = assertThrows(SSLHandshakeException.class, client::handshake);
-            assertTrue(refused.getMessage().contains("this context takes only the hybrid key exchange X25519MLKEM768"),
+            String expected = Capability.HYBRID_TLS_ML_KEM_1024.isAvailable()
+                    ? "X25519MLKEM768 or SecP384r1MLKEM1024, and a server that takes neither is refused"
+                    : "X25519MLKEM768, and a server that does not take it is refused";
+            assertTrue(refused.getMessage().contains("this context takes only the hybrid key exchange " + expected),
                     refused.getMessage());
         }
     }
 
-    @Test
-    void aContextThatRequiresTheHybridIsTls13Only() {
+    @ParameterizedTest
+    @CsvSource({"REQUIRE_HYBRID", "REQUIRE_ML_KEM_1024"})
+    void aContextThatRequiresAHybridIsTls13Only(TlsContext.KeyExchange keyExchange) {
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> TlsContext.create(trusted,
-                TlsContext.Version.TLS_1_2, TlsContext.KeyExchange.REQUIRE_HYBRID));
+                TlsContext.Version.TLS_1_2, keyExchange));
         assertTrue(refused.getMessage().contains("TLS 1.3 only"), refused.getMessage());
         assertThrows(NullPointerException.class, () -> TlsContext.create(trusted, TlsContext.Version.TLS_1_3, null));
+    }
+
+    /**
+     * {@link TlsContext.KeyExchange#REQUIRE_HYBRID} offers SecP384r1MLKEM1024 too, where the platform has it: a server
+     * that takes only that hybrid is reached, after it asks for that key share.
+     */
+    @Test
+    void aContextThatRequiresTheHybridReachesAServerWithOnlyMlKem1024() throws IOException {
+        assumeHybrid();
+        assumeMlKem1024();
+        try (TlsContext context = requireHybrid(); TlsSession client = context.open("127.0.0.1")) {
+            Pair pair = new Pair(client, server);
+            serverGroups(pair, "SecP384r1MLKEM1024");
+            pair.handshake();
+        }
+    }
+
+    /**
+     * The default context offers SecP384r1MLKEM1024 too, where the platform has it: a server that takes only that
+     * hybrid is reached. Elsewhere, such a server refuses the handshake.
+     */
+    @Test
+    void theDefaultContextReachesAServerWithOnlyMlKem1024WhereTheCapabilityIsAvailable() throws IOException {
+        try (TlsContext context = TlsContext.create(trusted); TlsSession client = context.open("127.0.0.1")) {
+            Pair pair = new Pair(client, server);
+            serverGroups(pair, "SecP384r1MLKEM1024");
+            if (Capability.HYBRID_TLS_ML_KEM_1024.isAvailable()) {
+                pair.handshake();
+            } else {
+                SSLException refused = assertThrows(SSLException.class, pair::handshake);
+                assertTrue(refused.getMessage().toLowerCase(Locale.ROOT).contains("no common named group"),
+                        refused.getMessage());
+            }
+        }
+    }
+
+    /**
+     * {@link TlsContext.KeyExchange#REQUIRE_ML_KEM_1024}: a server with SecP384r1MLKEM1024 among its groups is reached,
+     * whether it takes only that hybrid or prefers another one.
+     */
+    @ParameterizedTest
+    @CsvSource({"SecP384r1MLKEM1024", "X25519MLKEM768:SecP384r1MLKEM1024:x25519:secp384r1"})
+    void aContextThatRequiresMlKem1024ReachesAServerWithIt(String groups) throws IOException {
+        assumeMlKem1024();
+        try (TlsContext context = requireMlKem1024(); TlsSession client = context.open("127.0.0.1")) {
+            Pair pair = new Pair(client, server);
+            serverGroups(pair, groups.split(":"));
+            pair.handshake();
+            client.write(direct("hello".getBytes(StandardCharsets.US_ASCII)));
+            pair.toServer();
+            pair.serverApp.flip();
+            assertEquals("hello", StandardCharsets.US_ASCII.decode(pair.serverApp).toString());
+        }
+    }
+
+    /** A server without SecP384r1MLKEM1024 is refused, even one with the other hybrid. */
+    @ParameterizedTest
+    @CsvSource({"X25519MLKEM768", "secp384r1", "X25519MLKEM768:x25519:secp256r1:secp384r1"})
+    void aContextThatRequiresMlKem1024RefusesAServerWithout(String groups) {
+        assumeMlKem1024();
+        try (TlsContext context = requireMlKem1024(); TlsSession client = context.open("127.0.0.1")) {
+            Pair pair = new Pair(client, server);
+            serverGroups(pair, groups.split(":"));
+            SSLException refused = assertThrows(SSLException.class, pair::handshake);
+            assertTrue(refused.getMessage().toLowerCase(Locale.ROOT).contains("no common named group")
+                    || refused.getMessage().contains("takes only the hybrid key exchange SecP384r1MLKEM1024"),
+                    refused.getMessage());
+        }
+    }
+
+    /** The client's own side of that refusal: what it reports when its handshake fails. */
+    @Test
+    void theClientSaysWhyAServerWithoutMlKem1024IsRefused() throws IOException {
+        assumeMlKem1024();
+        try (TlsContext context = requireMlKem1024(); TlsSession client = context.open("127.0.0.1")) {
+            Pair pair = new Pair(client, server);
+            serverGroups(pair, "X25519MLKEM768");
+            assertEquals(TlsSession.Handshake.WANT_READ, client.handshake());
+            pair.toServer();
+            ByteBuffer none = ByteBuffer.allocate(0);
+            assertThrows(SSLException.class, () -> pair.toClient(none));
+            pair.toClient(none);
+            SSLHandshakeException refused = assertThrows(SSLHandshakeException.class, client::handshake);
+            assertTrue(refused.getMessage().contains("this context takes only the hybrid key exchange"
+                    + " SecP384r1MLKEM1024, and a server that does not take it is refused"), refused.getMessage());
+        }
+    }
+
+    /** Where the platform lacks SecP384r1MLKEM1024, such a context is refused when it is created, with the reason. */
+    @Test
+    void aContextThatRequiresMlKem1024IsRefusedWhereThePlatformLacksIt() {
+        Assumptions.assumeFalse(Capability.HYBRID_TLS_ML_KEM_1024.isAvailable(), "the platform has the hybrid");
+        String reason = assertThrows(SafeBuffersException.class,
+                () -> Capability.require(Capability.HYBRID_TLS_ML_KEM_1024)).getMessage();
+        SafeBuffersException refused = assertThrows(SafeBuffersException.class, this::requireMlKem1024);
+        assertEquals(reason, refused.getMessage());
+    }
+
+    private TlsContext requireMlKem1024() {
+        return TlsContext.create(trusted, TlsContext.Version.TLS_1_3, TlsContext.KeyExchange.REQUIRE_ML_KEM_1024);
+    }
+
+    private static void assumeMlKem1024() {
+        Assumptions.assumeTrue(Capability.HYBRID_TLS_ML_KEM_1024.isAvailable(), "the platform lacks SecP384r1MLKEM1024");
     }
 
     /** Where the platform lacks the hybrid, such a context is refused when it is created, with the reason. */

@@ -68,7 +68,13 @@ public enum Capability {
      * TLS 1.3's hybrid post-quantum key exchange X25519MLKEM768 (X25519 with ML-KEM-768, FIPS 203), which every
      * {@code TlsContext} then offers. OpenSSL 3.5 or later.
      */
-    HYBRID_TLS("TLS's hybrid post-quantum key exchange X25519MLKEM768", 0x30500000L, TlsSettings::hybridSelfTest);
+    HYBRID_TLS("TLS's hybrid post-quantum key exchange X25519MLKEM768", 0x30500000L, TlsSettings::hybridSelfTest),
+    /**
+     * TLS 1.3's hybrid post-quantum key exchange SecP384r1MLKEM1024 (ECDH on P-384 with ML-KEM-1024, FIPS 203), which a
+     * {@code TlsContext} that requires ML-KEM-1024 takes alone, and every other offers too. OpenSSL 3.5 or later.
+     */
+    HYBRID_TLS_ML_KEM_1024("TLS's hybrid post-quantum key exchange SecP384r1MLKEM1024", 0x30500000L,
+            TlsSettings::hybrid1024SelfTest);
 
     private static final System.Logger LOG = System.getLogger(Capability.class.getName());
     /** Bound while the self-tests run: the operations they run do not wait for the result they are making. */

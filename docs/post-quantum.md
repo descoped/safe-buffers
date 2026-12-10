@@ -42,16 +42,23 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
   keys are made at random (`RandomBytes`), derived from passwords (`Pbkdf2`, `Argon2id`), or established by TLS. The
   only public-key cryptography is the signatures (below). A key derived from a password is as hard to guess as the
   password, with or without a quantum computer.
-- **Hybrid post-quantum TLS.** `TlsSession` offers X25519MLKEM768 where `Capability.HYBRID_TLS` is available
-  (OpenSSL 3.5 or later): ML-KEM-768 (FIPS 203, the parameter set NIST recommends as the default) combined with
-  X25519. A key from it stays secret as long as either of the two holds. The capability is proved at startup: the
-  library's TLS settings must be accepted with the group, and an X25519MLKEM768 key must encapsulate and decapsulate
-  the same secret. A test pins it: where the capability is available, a server that accepts only X25519MLKEM768
-  completes the handshake, and CI runs it with OpenSSL 3.5. Classical groups are offered as well, for servers
-  without it, and the server chooses. The library sets the groups itself, so a system's OpenSSL configuration
-  (`openssl.cnf`, a distribution's crypto policy) does not remove it. `TlsContext.KeyExchange.REQUIRE_HYBRID` offers
-  it alone, and refuses a server without it. `TlsContext.Version.TLS_1_3` refuses servers that speak only TLS 1.2,
-  which has no hybrid key exchange.
+- **Hybrid post-quantum TLS.** `TlsSession` offers two hybrids, each where its capability is available (OpenSSL
+  3.5 or later), both defined by the IETF's draft for TLS 1.3:
+  - X25519MLKEM768 (`Capability.HYBRID_TLS`): ML-KEM-768 (FIPS 203, the parameter set NIST recommends as the
+    default) combined with X25519.
+  - SecP384r1MLKEM1024 (`Capability.HYBRID_TLS_ML_KEM_1024`): ML-KEM-1024 (FIPS 203, security category 5) combined
+    with ECDH on P-384, which the draft intends for high-security environments that need FIPS-approved mechanisms.
+
+  A key from either stays secret as long as either of its two halves holds. Each capability is proved at startup:
+  the library's TLS settings must be accepted with the group, and a key of the group must encapsulate and
+  decapsulate the same secret. Tests pin them: where a capability is available, a server that accepts only that
+  hybrid completes the handshake, and CI runs them with OpenSSL 3.5. The first message carries a key share for
+  X25519MLKEM768; SecP384r1MLKEM1024's is 1665 bytes, so a server that wants it asks for it, at the cost of a round
+  trip. Classical groups are offered as well, for servers with neither hybrid, and the server chooses. The library
+  sets the groups itself, so a system's OpenSSL configuration (`openssl.cnf`, a distribution's crypto policy) does
+  not remove them. `TlsContext.KeyExchange.REQUIRE_HYBRID` offers the hybrids alone, and refuses a server with
+  neither; `TlsContext.KeyExchange.REQUIRE_ML_KEM_1024` offers SecP384r1MLKEM1024 alone. `TlsContext.Version.TLS_1_3`
+  refuses servers that speak only TLS 1.2, which has no hybrid key exchange.
 - **Post-quantum signatures.** `SigningKey` signs with ML-DSA (FIPS 204) where `Capability.ML_DSA` is available
   (OpenSSL 3.5 or later), in all three parameter sets: ML-DSA-44, ML-DSA-65 and ML-DSA-87, of NIST security
   categories 2, 3 and 5. A key is generated, or read as PKCS#8 in any of RFC 9881's three forms (the seed, the
@@ -83,8 +90,8 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
   key is refused, generated or read.
 - **TLS on OpenSSL 3.0 to 3.4, and TLS 1.2.** The key exchange is classical ECDHE. Ubuntu 24.04 has OpenSSL 3.0;
   Debian 13 and current Homebrew have 3.5.
-- **TLS with a server that doesn't support X25519MLKEM768,** or that prefers a classical group. It gets classical
-  ECDHE, since the client still offers it to reach such servers.
+- **TLS with a server that supports neither hybrid,** or that prefers a classical group. It gets classical ECDHE,
+  since the client still offers it to reach such servers.
 - **OpenSSL without ML-KEM.** The hybrid needs OpenSSL's ML-KEM, from its default provider. A configuration that
   loads only providers without it leaves the classical groups.
 - **TLS authentication.** The server's and the client's certificates and handshake signatures are classical (RSA
@@ -100,6 +107,7 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
 | PBKDF2-HMAC-SHA256 | `Pbkdf2` | approved (SP 800-132) | no |
 | Argon2id | `Argon2id` | not a NIST standard (RFC 9106) | no |
 | X25519MLKEM768 | TLS 1.3, OpenSSL 3.5 or later; the JDK's TLS | ML-KEM-768 approved, the recommended default; a hybrid with it is allowed (SP 800-56C) | no: ML-KEM-1024 |
+| SecP384r1MLKEM1024 | TLS 1.3, OpenSSL 3.5 or later; alone with `REQUIRE_ML_KEM_1024` | ML-KEM-1024 approved, category 5; a hybrid with it is allowed (SP 800-56C) | ML-KEM-1024 is CRYSTALS-Kyber at Level V, as CNSA 2.0 requires, here in a hybrid with CNSA 1.0's ECDH on P-384; CNSA 2.0 says protocol standards may allow or require a hybrid |
 | ChaCha20-Poly1305 | TLS | not a NIST standard (RFC 8439) | no |
 | AES-128-GCM | TLS, last | approved, category 1 | no |
 | ECDHE | TLS, besides the hybrid; OpenSSL before 3.5; TLS 1.2 | deprecated after 2030, disallowed after 2035 | no |
@@ -118,10 +126,13 @@ FIPS claim: it uses the system's OpenSSL, whatever that is configured with.
 - **Use TLS 1.3 only where every server speaks it**: `TlsContext.create(caFile, TlsContext.Version.TLS_1_3)`. Only
   TLS 1.3 has the hybrid key exchange; the default context also reaches servers that speak only TLS 1.2, with a
   classical key exchange.
-- **Require the hybrid where every server takes it**: `TlsContext.create(caFile, TlsContext.Version.TLS_1_3,
-  TlsContext.KeyExchange.REQUIRE_HYBRID)` offers X25519MLKEM768 alone, so no connection's keys rest on classical
-  cryptography alone. A server without it is refused at the handshake, and a platform without
+- **Require a hybrid where every server takes one**: `TlsContext.create(caFile, TlsContext.Version.TLS_1_3,
+  TlsContext.KeyExchange.REQUIRE_HYBRID)` offers the hybrids alone, so no connection's keys rest on classical
+  cryptography alone. A server with neither is refused at the handshake, and a platform without
   `Capability.HYBRID_TLS` when the context is created.
+- **Require ML-KEM-1024 where CNSA 2.0 applies**: `TlsContext.KeyExchange.REQUIRE_ML_KEM_1024` instead offers
+  SecP384r1MLKEM1024 alone, with `Capability.require(Capability.HYBRID_TLS_ML_KEM_1024)` at startup. A server
+  without it is refused at the handshake.
 - **Run a current JDK** for the JDK's own TLS, and keep its default groups.
 - **Encrypt what must stay confidential for years** with `Aes256Gcm` or `XAes256Gcm`, and don't send its key under
   classical public-key cryptography.
@@ -139,6 +150,11 @@ made them.
   expanded from the paper at FOCS 1994: <https://arxiv.org/abs/quant-ph/9508027>
 - L. K. Grover, *A fast quantum mechanical algorithm for database search*, STOC 1996:
   <https://arxiv.org/abs/quant-ph/9605043>
+- NIST FIPS 203, *Module-Lattice-Based Key-Encapsulation Mechanism Standard*, August 2024 (security categories:
+  sections 5 and 8; key and ciphertext sizes: Table 3): <https://doi.org/10.6028/NIST.FIPS.203>
+- K. Kwiatkowski, P. Kampanakis, B. E. Westerbaan, D. Stebila, *Post-quantum hybrid ECDHE-MLKEM Key Agreement for
+  TLSv1.3*, IETF Internet-Draft draft-ietf-tls-ecdhe-mlkem-05, May 2026 (X25519MLKEM768 and SecP384r1MLKEM1024, their
+  key shares and codepoints): <https://datatracker.ietf.org/doc/draft-ietf-tls-ecdhe-mlkem/>
 - NIST FIPS 204, *Module-Lattice-Based Digital Signature Standard*, August 2024 (security categories: Table 1;
   sizes: Table 2; hedged signing: section 3.4): <https://doi.org/10.6028/NIST.FIPS.204>
 - RFC 9881, *Internet X.509 Public Key Infrastructure -- Algorithm Identifiers for the Module-Lattice-Based Digital
@@ -154,7 +170,9 @@ made them.
   <https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography>
 - NCSC, *Timelines for migration to post-quantum cryptography*: <https://www.ncsc.gov.uk/guidance/pqc-migration-timelines>
 - NSA, *Announcing the Commercial National Security Algorithm Suite 2.0*, Cybersecurity Advisory PP-22-1338,
-  version 1.0, September 2022 (Table III: CRYSTALS-Dilithium, Level V parameters for all classification levels):
+  version 1.0, September 2022 (Table III: CRYSTALS-Kyber and CRYSTALS-Dilithium, Level V parameters for all
+  classification levels; footnote 1, at the transition timeline: hybrids "may be allowed or required due to protocol
+  standards"; Table V, CNSA 1.0: ECDH on P-384):
   <https://media.defense.gov/2025/May/30/2003728741/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS.PDF>
 - NSA, *CNSA 2.0 FAQ*, version 2.2, October 2026:
   <https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0__FAQ_v2.2.PDF>
