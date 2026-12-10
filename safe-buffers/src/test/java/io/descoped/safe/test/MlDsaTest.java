@@ -131,6 +131,19 @@ class MlDsaTest {
         }
     }
 
+    /** Reads and closes a key, for a test that expects the reading to be refused. */
+    private void readPkcs8(byte[] encoded) {
+        pkcs8(encoded).close();
+    }
+
+    private void readJwk(String json) {
+        jwk(json).close();
+    }
+
+    private void readRfc9881(String name) throws IOException {
+        rfc9881(name).close();
+    }
+
     private static boolean verify(PublicKey key, byte[] message, byte[] signature) throws GeneralSecurityException {
         Signature verifier = Signature.getInstance("ML-DSA");
         verifier.initVerify(key);
@@ -201,7 +214,7 @@ class MlDsaTest {
     @ValueSource(strings = {"inconsistent-1", "inconsistent-2", "inconsistent-3"})
     void inconsistentKeysAreRefused(String name) {
         assumeMlDsa();
-        assertThrows(IllegalArgumentException.class, () -> rfc9881(name).close());
+        assertThrows(IllegalArgumentException.class, () -> readRfc9881(name));
     }
 
     // ------------------------------------------------------------------------------------------------ Signing
@@ -306,7 +319,7 @@ class MlDsaTest {
     /** The refusal's message, which must hold no piece of the JWK's {@code priv}. */
     private String refusal(Map<String, String> members) {
         String json = json(members);
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> jwk(json).close());
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> readJwk(json));
         String priv = members.get("priv");
         if (priv != null && priv.length() >= 12) {
             assertFalse(e.getMessage().contains(priv.substring(0, 12)), e.getMessage());
@@ -359,10 +372,10 @@ class MlDsaTest {
                 SigningKey.Type.ML_DSA_87)) {
             // OpenSSL before 3.5 does not know the key at all: the refusal still says why
             byte[] pkcs8 = seedPkcs8(type, new byte[32]);
-            assertEquals(reason, assertThrows(SafeBuffersException.class, () -> pkcs8(pkcs8).close()).getMessage());
+            assertEquals(reason, assertThrows(SafeBuffersException.class, () -> readPkcs8(pkcs8)).getMessage());
             String jwk = "{\"kty\":\"AKP\",\"alg\":\"" + algorithm(type).joseName() + "\",\"pub\":\"AAAA\",\"priv\":\""
                     + B64URL.encodeToString(new byte[32]) + "\"}";
-            assertEquals(reason, assertThrows(SafeBuffersException.class, () -> jwk(jwk).close()).getMessage());
+            assertEquals(reason, assertThrows(SafeBuffersException.class, () -> readJwk(jwk)).getMessage());
         }
     }
 }
