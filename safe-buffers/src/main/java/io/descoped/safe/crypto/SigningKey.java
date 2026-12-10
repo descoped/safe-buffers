@@ -39,11 +39,10 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
  * <p>The keys are modern ones only, RSA of 2048 to 16384 bits, EC on P-256 and Ed25519, signing with PS256, ES256 and
  * EdDSA; RS256 is the one older signature, for peers that require it. Those are classical; ML-DSA (FIPS 204) is
  * post-quantum, in its three parameter sets, where the platform has {@link Capability#ML_DSA} (OpenSSL 3.5 or later).
- * The key is held as an OpenSSL {@code EVP_PKEY},
- * in OpenSSL's native memory: off the Java heap, and cleared by OpenSSL when the key is freed, but not in guarded
- * memory, so not locked against swapping nor kept out of a core dump. (This class does not set up OpenSSL's secure
- * heap: it is one per process, and OpenSSL then takes from it what other calls need too, such as Argon2id's working
- * memory, which would fail.)
+ * The key is held as an OpenSSL {@code EVP_PKEY}, in OpenSSL's native memory: off the Java heap, and cleared by OpenSSL
+ * when the key is freed, but not in guarded memory, so not locked against swapping nor kept out of a core dump. (This
+ * class does not set up OpenSSL's secure heap: it is one per process, and OpenSSL then takes from it what other calls
+ * need too, such as Argon2id's working memory, which would fail.)
  *
  * <p>A key is checked when it is read: its kind and size, and that its private and public halves belong together.
  * For RSA, that check also tests p and q for primality: a tenth of a second for a 4096-bit key, but some seconds for
@@ -117,6 +116,8 @@ public final class SigningKey implements AutoCloseable {
     private static final int RSA_PKCS1_PSS_PADDING = 6;
     private static final int RSA_PSS_SALTLEN_DIGEST = -1;
     private static final int FIELD = 32;
+    /** An OID of NIST's signature arc (2.16.840.1.101.3.4.3), before its last byte: 17 to 19 are ML-DSA's (RFC 9881). */
+    private static final byte[] ML_DSA_OID = {0x06, 0x09, 0x60, (byte) 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03};
 
     private final Type type;
     private final List<SignatureAlgorithm> algorithms;
@@ -164,12 +165,14 @@ public final class SigningKey implements AutoCloseable {
      * such as {@code openssl pkcs12}'s bag attributes, and blocks of other kinds, such as certificates, are skipped; a
      * PEM with more than one private key is refused).
      * Encrypted PKCS#8, RSA-PSS keys and the legacy {@code RSA PRIVATE KEY} and {@code EC PRIVATE KEY} forms are refused,
-     * the legacy ones with the {@code openssl} command that converts them once.
+     * the legacy ones with the {@code openssl} command that converts them once. An ML-DSA key may be in any of RFC
+     * 9881's three forms: the seed, the expanded key, or both, which must agree.
      *
      * @param pkcs8 the key; it stays the caller's, to close
      * @return the key, to close when it is no longer needed
-     * @throws IllegalArgumentException if it is not such a key, or not RSA of 2048 to 16384 bits, EC on P-256 or
-     *                                  Ed25519, or its halves do not belong together; the message never holds key bytes
+     * @throws IllegalArgumentException if it is not such a key, or not RSA of 2048 to 16384 bits, EC on P-256, Ed25519
+     *                                  or ML-DSA, or its halves do not belong together (for ML-DSA, also a seed and
+     *                                  an expanded key that do not agree); the message never holds key bytes
      * @throws IllegalStateException    if {@code pkcs8} is closed
      * @throws SafeBuffersException     if the {@link Capability} of the key's kind is not available, or OpenSSL fails
      */
@@ -205,7 +208,9 @@ public final class SigningKey implements AutoCloseable {
 
     /**
      * Reads a private JWK (RFC 7517): RSA with its CRT values ({@code n e d p q dp dq qi}), EC on P-256
-     * ({@code x y d}), or OKP on Ed25519 ({@code x d}), in unpadded Base64url. A {@code use} other than {@code sig},
+     * ({@code x y d}), OKP on Ed25519 ({@code x d}), or AKP for ML-DSA (RFC 9964: {@code alg}, required, names the
+     * parameter set, {@code priv} is the 32-byte seed and {@code pub} must be the seed's public key), in unpadded
+     * Base64url. A {@code use} other than {@code sig},
      * {@code key_ops} without {@code sign}, or an {@code alg} the key does not sign with here is refused; an
      * {@code alg} restricts the key to that algorithm. A member of another kind, such as a {@code crv} on an RSA key,
      * is refused; other members, such as {@code kid}, are ignored.
@@ -269,6 +274,11 @@ public final class SigningKey implements AutoCloseable {
     static SigningKey load(OpenSsl ssl, MemorySegment der, @Nullable Type expected,
                            @Nullable SignatureAlgorithm algorithm, @Nullable MemorySegment publicKey) {
         ssl.clearErrors();
+        if (expected != null) {
+            // A JWK names its kind: a platform without it is refused with the capability's reason, before OpenSSL is
+            // asked to read a key it may not know at all
+            capability(expected).check();
+        }
         MemorySegment pkey = decode(ssl, der);
         Type type;
         try {
@@ -317,11 +327,39 @@ public final class SigningKey implements AutoCloseable {
                 MemorySegment pkey = call(() -> (MemorySegment) ssl.pkcs82Pkey.invokeExact(info.pointer()));
                 if (pkey.equals(MemorySegment.NULL)) {
                     ssl.clearErrors();
+                    Type mlDsa = mlDsaOid(der);
+                    if (mlDsa != null) {
+                        // An OpenSSL without ML-DSA does not know the key: say why, as for any key it lacks
+                        capability(mlDsa).check();
+                    }
                     throw new IllegalArgumentException("OpenSSL does not read the key in the PKCS#8");
                 }
                 return pkey;
             }
         }
+    }
+
+    /**
+     * The ML-DSA kind whose OID (RFC 9881) is the algorithm of this PrivateKeyInfo, which OpenSSL has already parsed,
+     * or {@code null}. Only the header is read, before the key: the SEQUENCE's, the version's and the
+     * AlgorithmIdentifier's, none of them secret.
+     */
+    private static @Nullable Type mlDsaOid(MemorySegment der) {
+        if (der.byteSize() < 2) {
+            return null;
+        }
+        int length = der.get(JAVA_BYTE, 1) & 0xFF;
+        long at = (length < 0x80 ? 2L : 2L + (length & 0x7F)) + 3 + 2;
+        if (der.byteSize() < at + ML_DSA_OID.length + 1
+                || der.asSlice(at, ML_DSA_OID.length).mismatch(MemorySegment.ofArray(ML_DSA_OID)) != -1) {
+            return null;
+        }
+        return switch (der.get(JAVA_BYTE, at + ML_DSA_OID.length)) {
+            case 0x11 -> Type.ML_DSA_44;
+            case 0x12 -> Type.ML_DSA_65;
+            case 0x13 -> Type.ML_DSA_87;
+            default -> null;
+        };
     }
 
     private static Type classify(OpenSsl ssl, MemorySegment pkey) {

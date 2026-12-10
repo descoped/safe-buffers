@@ -22,9 +22,9 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 
 /**
  * {@link CryptoSubject}'s signing modes: the canary's first 32 bytes become an Ed25519 seed, a P-256 scalar or an
- * ML-DSA-65 seed, written into guarded memory as PKCS#8 DER, PEM or a JWK, read by {@link SigningKey} and used to sign. The key bytes are only
- * ever in guarded memory, written there from the canary's own segment; what is on the heap is public: the public key,
- * the message and the signature, which the JDK verifies.
+ * ML-DSA-65 seed, written into guarded memory as PKCS#8 DER, PEM or a JWK, read by {@link SigningKey} and used to
+ * sign. The key bytes are only ever in guarded memory, written there from the canary's own segment; what is on the heap
+ * is public: the public key, the message and the signature, which the JDK verifies.
  */
 final class SigningSubject {
 

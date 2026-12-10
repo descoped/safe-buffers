@@ -55,9 +55,12 @@ final class Jwk {
             0x01, 0x06, 0x08, 0x2A, (byte) 0x86, 0x48, (byte) 0xCE, 0x3D, 0x03, 0x01, 0x07};
     /** AlgorithmIdentifier: id-Ed25519. */
     private static final byte[] ED25519 = {0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70};
-    /** AlgorithmIdentifier: id-ml-dsa-44 (RFC 9881); id-ml-dsa-65 and -87 end in 0x12 and 0x13 instead. */
-    private static final byte[] ML_DSA_44 = {0x30, 0x0B, 0x06, 0x09, 0x60, (byte) 0x86, 0x48, 0x01, 0x65, 0x03, 0x04,
-            0x03, 0x11};
+    /**
+     * AlgorithmIdentifier: id-ml-dsa-44, -65 or -87 (RFC 9881), before the OID's last byte, 0x11, 0x12 or 0x13, which
+     * {@link #mlDsa} writes.
+     */
+    private static final byte[] ML_DSA_ALGORITHM = {0x30, 0x0B, 0x06, 0x09, 0x60, (byte) 0x86, 0x48, 0x01, 0x65, 0x03,
+            0x04, 0x03};
     /** ML-DSA-PrivateKey's seed: {@code [0]}, implicit, primitive (RFC 9881). */
     private static final int SEED = 0x80;
 
@@ -421,12 +424,12 @@ final class Jwk {
         MemorySegment seed = value("priv", scratch);
         exactly("priv", seed);
         long inner = Der.tlv(KEY_LENGTH);
-        long info = VERSION_0.length + ML_DSA_44.length + Der.tlv(inner);
+        long info = VERSION_0.length + ML_DSA_ALGORITHM.length + 1 + Der.tlv(inner);
         MemorySegment out = scratch.allocate(Der.tlv(info));
         Der der = new Der(out);
         der.header(Der.SEQUENCE, info);
         der.raw(VERSION_0);
-        der.raw(MemorySegment.ofArray(ML_DSA_44).asSlice(0, ML_DSA_44.length - 1));
+        der.raw(ML_DSA_ALGORITHM);
         der.put(switch (type) {
             case ML_DSA_44 -> 0x11;
             case ML_DSA_65 -> 0x12;

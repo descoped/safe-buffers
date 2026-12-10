@@ -39,7 +39,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * ML-DSA {@link SigningKey}s (FIPS 204): the keys of RFC 9881 in each of its three forms and RFC 9964's AKP JWKs,
@@ -202,11 +201,7 @@ class MlDsaTest {
     @ValueSource(strings = {"inconsistent-1", "inconsistent-2", "inconsistent-3"})
     void inconsistentKeysAreRefused(String name) {
         assumeMlDsa();
-        assertThrows(IllegalArgumentException.class, () -> {
-            try (var _ = rfc9881(name)) {
-                fail("read");
-            }
-        });
+        assertThrows(IllegalArgumentException.class, () -> rfc9881(name).close());
     }
 
     // ------------------------------------------------------------------------------------------------ Signing
@@ -311,11 +306,7 @@ class MlDsaTest {
     /** The refusal's message, which must hold no piece of the JWK's {@code priv}. */
     private String refusal(Map<String, String> members) {
         String json = json(members);
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> {
-            try (var _ = jwk(json)) {
-                fail("read");
-            }
-        });
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> jwk(json).close());
         String priv = members.get("priv");
         if (priv != null && priv.length() >= 12) {
             assertFalse(e.getMessage().contains(priv.substring(0, 12)), e.getMessage());
@@ -352,7 +343,10 @@ class MlDsaTest {
 
     // ------------------------------------------------------------------------------------------------ The platform
 
-    /** Where the platform lacks ML-DSA, every way to a key is refused with the capability's reason. */
+    /**
+     * Where the platform lacks ML-DSA, every way to a key, generated, PKCS#8 or a JWK, of every parameter set, is
+     * refused with the capability's reason, although OpenSSL before 3.5 does not know such a key at all.
+     */
     @Test
     void everyWayToAKeyIsRefusedWhereThePlatformLacksIt() {
         Assumptions.assumeFalse(Capability.ML_DSA.isAvailable(), "the platform has ML-DSA");
@@ -361,14 +355,14 @@ class MlDsaTest {
         assertTrue(reason.startsWith("ML-DSA signing"), reason);
         assertEquals(reason, assertThrows(SafeBuffersException.class,
                 () -> SigningKey.generate(SigningKey.Type.ML_DSA_65)).getMessage());
-        byte[] pkcs8 = seedPkcs8(SigningKey.Type.ML_DSA_65, new byte[32]);
-        Exception refused = assertThrows(RuntimeException.class, () -> {
-            try (var _ = pkcs8(pkcs8)) {
-                fail("read");
-            }
-        });
-        // OpenSSL before 3.5 does not know the key at all; one that does but lacks the capability names it
-        assertTrue(refused instanceof IllegalArgumentException || reason.equals(refused.getMessage()),
-                refused.toString());
+        for (SigningKey.Type type : List.of(SigningKey.Type.ML_DSA_44, SigningKey.Type.ML_DSA_65,
+                SigningKey.Type.ML_DSA_87)) {
+            // OpenSSL before 3.5 does not know the key at all: the refusal still says why
+            byte[] pkcs8 = seedPkcs8(type, new byte[32]);
+            assertEquals(reason, assertThrows(SafeBuffersException.class, () -> pkcs8(pkcs8).close()).getMessage());
+            String jwk = "{\"kty\":\"AKP\",\"alg\":\"" + algorithm(type).joseName() + "\",\"pub\":\"AAAA\",\"priv\":\""
+                    + B64URL.encodeToString(new byte[32]) + "\"}";
+            assertEquals(reason, assertThrows(SafeBuffersException.class, () -> jwk(jwk).close()).getMessage());
+        }
     }
 }

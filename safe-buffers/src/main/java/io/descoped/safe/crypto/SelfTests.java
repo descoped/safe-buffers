@@ -31,6 +31,9 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 final class SelfTests {
 
     private static final HexFormat HEX = HexFormat.of();
+    private static final String SHA_256 = "SHA-256";
+    /** The message the signatures whose answer is not known in advance sign, and the JDK verifies. */
+    private static final String MESSAGE = "safe-buffers";
 
     /** The GCM specification's test case 16 (McGrew and Viega; also in NIST's validation suite): AES-256 with AAD. */
     private static final String GCM_KEY = "feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308";
@@ -121,7 +124,7 @@ final class SelfTests {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = arena.allocate(Sha256.LENGTH);
             Sha256.digest(ascii("abc"), out);
-            expect("SHA-256", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", out);
+            expect(SHA_256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", out);
             Sha256.hmac(arena.allocate(20).fill((byte) 0x0b), ascii("Hi There"), out);
             expect("HMAC-SHA256", "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7", out);
         }
@@ -175,8 +178,8 @@ final class SelfTests {
         try (Arena arena = Arena.ofConfined();
              SigningKey key = SigningKey.load(OpenSsl.get(), arena.allocateFrom(JAVA_BYTE,
                      Base64.getDecoder().decode(RSA_PKCS8)), null, null, null)) {
-            byte[] message = "safe-buffers".getBytes(StandardCharsets.US_ASCII);
-            verify("PS256", "RSASSA-PSS", new PSSParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, 32, 1),
+            byte[] message = MESSAGE.getBytes(StandardCharsets.US_ASCII);
+            verify("PS256", "RSASSA-PSS", new PSSParameterSpec(SHA_256, "MGF1", MGF1ParameterSpec.SHA256, 32, 1),
                     key, message, key.sign(SignatureAlgorithm.PS256, MemorySegment.ofArray(message)));
             verify("RS256", "SHA256withRSA", null, key, message,
                     key.sign(SignatureAlgorithm.RS256, MemorySegment.ofArray(message)));
@@ -186,7 +189,7 @@ final class SelfTests {
     /** A generated key, and an ES256 signature the JDK verifies. */
     static void ecP256() {
         try (SigningKey key = SigningKey.generate(SigningKey.Type.EC_P256)) {
-            byte[] message = "safe-buffers".getBytes(StandardCharsets.US_ASCII);
+            byte[] message = MESSAGE.getBytes(StandardCharsets.US_ASCII);
             verify("ES256", "SHA256withECDSAinP1363Format", null, key, message,
                     key.sign(SignatureAlgorithm.ES256, MemorySegment.ofArray(message)));
         }
@@ -219,10 +222,10 @@ final class SelfTests {
                     throw wrong(name);
                 }
                 byte[] spki = key.publicKey().getEncoded();
-                byte[] digest = MessageDigest.getInstance("SHA-256").digest(
+                byte[] digest = MessageDigest.getInstance(SHA_256).digest(
                         Arrays.copyOfRange(spki, spki.length - vector.publicKeyLength(), spki.length));
                 expect(name, vector.publicKeySha256(), MemorySegment.ofArray(digest));
-                byte[] message = "safe-buffers".getBytes(StandardCharsets.US_ASCII);
+                byte[] message = MESSAGE.getBytes(StandardCharsets.US_ASCII);
                 verify(name, "ML-DSA", null, key, message, key.sign(algorithm, MemorySegment.ofArray(message)));
             } catch (NoSuchAlgorithmException e) {
                 throw new SafeBuffersException("The JDK has no SHA-256", e);

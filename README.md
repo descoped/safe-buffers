@@ -48,7 +48,7 @@ confidential:
   three parameter sets, read as PKCS#8 (RFC 9881) or a JWK (RFC 9964), or generated.
 - **Keys stay off the heap**, whatever the algorithm.
 
-The other signatures (RSA, ECDSA, Ed25519) are classical. It follows NIST's
+The other signatures (RSA, ECDSA, Ed25519) are classical. safe-buffers follows NIST's
 post-quantum guidance, not the NSA's CNSA 2.0, and makes no FIPS claim. [Post-quantum security](docs/post-quantum.md)
 has the details and the sources.
 

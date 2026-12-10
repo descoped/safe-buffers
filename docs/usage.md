@@ -287,8 +287,8 @@ try (SigningKey dpop = SigningKey.generate(SigningKey.Type.EC_P256)) {
 
 - **Keys**: RSA of 2048 to 16384 bits, EC on P-256 and Ed25519, and, where `Capability.ML_DSA` is available
   (OpenSSL 3.5 or later), ML-DSA-44, ML-DSA-65 and ML-DSA-87 (FIPS 204), which are post-quantum. A key of another
-  kind or size is refused, and so is one whose private and public halves do not belong together. Checking an RSA key tests its primes: a tenth of a
-  second at 4096 bits, but over ten seconds at 16384. Read a key once and keep it.
+  kind or size is refused, and so is one whose private and public halves do not belong together. Checking an RSA key
+  tests its primes: a tenth of a second at 4096 bits, but over ten seconds at 16384. Read a key once and keep it.
 - **Reading**: `fromPkcs8` takes unencrypted PKCS#8, DER or PEM (`-----BEGIN PRIVATE KEY-----`; text around the block
   and blocks of other kinds, such as certificates, are skipped, and the Base64 lines may end in LF or CRLF; a PEM with
   more than one private key, a private key of another form such as OpenSSH's, or a block without its END line, is

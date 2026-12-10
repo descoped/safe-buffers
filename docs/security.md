@@ -111,8 +111,8 @@ AES-256-GCM and XAES-256-GCM with the canary as the key and as the plaintext (en
 XAES-256-GCM also the values derived from the key, L, K1 and the per-message key, none of which may be in the dump),
 PBKDF2 and Argon2id with the canary as the password, signing keys (the canary as an Ed25519 or P-256 private key read
 as PKCS#8 DER, PEM or a JWK, as an ML-DSA-65 seed read as PKCS#8 DER or a JWK, and an RSA key read from a file, whose
-`d`, `p` and `q` may not be in the dump) that sign, the RSA client key of mutual TLS in the JDK's TLS after handshakes in TLS 1.3 and 1.2 (its `d`, `p` and `q`),
-and TLS in both directions. A child JVM gets a random
+`d`, `p` and `q` may not be in the dump) that sign, the RSA client key of mutual TLS in the JDK's TLS after
+handshakes in TLS 1.3 and 1.2 (its `d`, `p` and `q`), and TLS in both directions. A child JVM gets a random
 48-character canary only through that path, uses it, checksums it in place to show it really read it, closes
 everything and dumps its whole heap, unreachable objects included. The test
 fails if the dump holds a copy of the canary in ASCII or UTF-8, UTF-16 (either byte order), hex (lower or upper case),
