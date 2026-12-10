@@ -2,10 +2,14 @@ name: CI
 
 # On the baseline JDK, the version in .java-version (also the POM's java.version): the build compiles with `release`
 # set to it, and it is the oldest runtime users have. Every run: build, tests and Javadoc of every module, and the JPMS
-# consumer smoke test, on Linux x86_64 and aarch64 (GitHub's arm64 runners are free for public repositories only, so a
-# private copy builds on x86_64 alone), the tests once more with OpenSSL 3.5 (job openssl), and once more
-# on the newest JDK (job newest-jdk). Pushes to main, and pull requests from this repository, add coverage and the
-# SonarCloud analysis on x86_64 (not gating; pull requests from forks get no token). CI publishes nothing to Maven
+# consumer smoke test, on Linux x86_64 and aarch64 with OpenSSL 3.0, the library's floor (GitHub's arm64 runners are
+# free for public repositories only, so a private copy builds on x86_64 alone), the tests once more with OpenSSL 3.5
+# (job openssl), and once more on the newest JDK (job newest-jdk). Every runner and image names its Ubuntu, so its
+# OpenSSL, and every job names the capabilities (io.descoped.safe.crypto.Capability) its OpenSSL must have, in
+# SAFE_BUFFERS_EXPECT_CAPABILITIES: CapabilityTest fails unless they are exactly those available, so a runner that
+# moves to another OpenSSL fails the build instead of changing what is tested. Pushes to main, and pull requests from
+# this repository, add coverage and the SonarCloud analysis to job openssl, where every capability is available and
+# so the most code runs (not gating; pull requests from forks get no token). CI publishes nothing to Maven
 # Central: the Release workflow does. After a green build on main, a push or a run by hand publishes SNAPSHOTs to
 # maven.descoped.io (job snapshot), never a release; other branches and pull requests publish nothing.
 on:
@@ -47,18 +51,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(github.event.repository.private && '["ubuntu-latest"]' || '["ubuntu-latest","ubuntu-24.04-arm"]') }}
+        runner: ${{ fromJSON(github.event.repository.private && '["ubuntu-24.04"]' || '["ubuntu-24.04","ubuntu-24.04-arm"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
-      # Coverage and SonarCloud: on x86_64, for pushes and pull requests from this repository (a fork's gets no
-      # secrets).
-      ANALYSE: ${{ matrix.runner == 'ubuntu-latest' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) }}
+      # Ubuntu 24.04's OpenSSL 3.0: no Argon2id (3.2) and no hybrid post-quantum key exchange (3.5).
+      SAFE_BUFFERS_EXPECT_CAPABILITIES: RANDOM,SHA_256,AES_256_GCM,PBKDF2,RSA,EC_P256,ED25519,TLS
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          # SonarCloud needs the history to attribute new code.
-          fetch-depth: ${{ env.ANALYSE == 'true' && '0' || '1' }}
           persist-credentials: false
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
@@ -68,12 +69,52 @@ jobs:
           cache: maven
 
       - name: Build, test and Javadoc
-        if: env.ANALYSE != 'true'
         run: ./mvnw --batch-mode --no-transfer-progress verify javadoc:javadoc
 
-      - name: Build, test, Javadoc and coverage
+      - name: JPMS consumer smoke test
+        if: hashFiles('src/it/consumer/run.sh') != ''
+        run: src/it/consumer/run.sh
+
+  # The tests again with OpenSSL 3.5, in the image `just linux` uses (Ubuntu 26.04), where Argon2id and the hybrid
+  # post-quantum key exchange are available: every capability is expected, so their tests run here and cannot pass by
+  # checking a refusal instead. Coverage and SonarCloud run here, where the most code runs.
+  openssl:
+    name: Build (OpenSSL 3.5)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: maven:3-eclipse-temurin-25-resolute
+    env:
+      # Coverage and SonarCloud: for pushes and pull requests from this repository (a fork's gets no secrets).
+      ANALYSE: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+      SAFE_BUFFERS_EXPECT_CAPABILITIES: RANDOM,SHA_256,AES_256_GCM,PBKDF2,ARGON2ID,RSA,EC_P256,ED25519,TLS,HYBRID_TLS
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # SonarCloud needs the history to attribute new code (the image has git, so this is a clone).
+          fetch-depth: ${{ env.ANALYSE == 'true' && '0' || '1' }}
+          persist-credentials: false
+
+      # The wrapper needs unzip: without it, it downloads the .tar.gz and checks it against the .zip's checksum.
+      - name: unzip, and the OpenSSL in use
+        run: |
+          apt-get update -qq && apt-get install -y -qq unzip > /dev/null
+          openssl version
+
+      # The image has no setup-java, so the Maven repository is cached here (~ is the job's HOME, /github/home).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-resolute-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-resolute-
+
+      - name: Build and test
+        if: env.ANALYSE != 'true'
+        run: ./mvnw --batch-mode --no-transfer-progress verify
+
+      - name: Build, test and coverage
         if: env.ANALYSE == 'true'
-        run: ./mvnw --batch-mode --no-transfer-progress verify javadoc:javadoc -P coverage
+        run: ./mvnw --batch-mode --no-transfer-progress verify -P coverage
 
       # Analysis only: a SonarCloud outage or token problem must not fail the build, so this step does not gate.
       # On a pull request the scanner reads the pull request number, branch and base from GitHub Actions itself.
@@ -84,55 +125,36 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONARCLOUD_TOKEN }}
         run: ./mvnw --batch-mode --no-transfer-progress -P sonar org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
 
-      - name: JPMS consumer smoke test
-        if: hashFiles('src/it/consumer/run.sh') != ''
-        run: src/it/consumer/run.sh
-
-  # The tests again with OpenSSL 3.5, in the image `just linux` uses: GitHub's Ubuntu 24.04 runners have OpenSSL 3.0,
-  # where Argon2id (OpenSSL 3.2 or later) is refused, and TLS offers no hybrid post-quantum key exchange (OpenSSL 3.5 or
-  # later). SAFE_BUFFERS_REQUIRE_ARGON2 and SAFE_BUFFERS_REQUIRE_HYBRID_TLS make those tests fail here, rather than
-  # check the refusal, so they cannot pass without running.
-  openssl:
-    name: Build (OpenSSL 3.5)
-    runs-on: ubuntu-latest
+  # The tests again on the newest JDK, which users run: the class files stay Java 25 (release),
+  # but the JDK's TLS (JSSE), which ClientKeyManager and SigningKeyProvider work with, and the FFM runtime are the
+  # newer JDK's. Bump the version when a newer JDK is released (GA, never early access), and newest_jdk in the justfile
+  # with it. In the image `just linux-newest` uses: Ubuntu 26.04, with its OpenSSL 3.5.
+  newest-jdk:
+    name: Build (JDK 27)
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
-      image: maven:3-eclipse-temurin-25
+      image: maven:3-eclipse-temurin-27-resolute
     env:
-      SAFE_BUFFERS_REQUIRE_ARGON2: 'true'
-      SAFE_BUFFERS_REQUIRE_HYBRID_TLS: 'true'
+      SAFE_BUFFERS_EXPECT_CAPABILITIES: RANDOM,SHA_256,AES_256_GCM,PBKDF2,ARGON2ID,RSA,EC_P256,ED25519,TLS,HYBRID_TLS
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
       # The wrapper needs unzip: without it, it downloads the .tar.gz and checks it against the .zip's checksum.
-      - name: unzip, and the OpenSSL in use
+      - name: unzip, and the JDK and OpenSSL in use
         run: |
           apt-get update -qq && apt-get install -y -qq unzip > /dev/null
+          java -version
           openssl version
 
-      - name: Build and test
-        run: ./mvnw --batch-mode --no-transfer-progress verify
-
-  # The tests again on the newest JDK, which users run: the class files stay Java 25 (release),
-  # but the JDK's TLS (JSSE), which ClientKeyManager and SigningKeyProvider work with, and the FFM runtime are the
-  # newer JDK's. Bump the version when a newer JDK is released (GA, never early access), and newest_jdk in the justfile
-  # with it.
-  newest-jdk:
-    name: Build (JDK 27)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # The image has no setup-java, so the Maven repository is cached here (~ is the job's HOME, /github/home).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          persist-credentials: false
-
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
-        with:
-          java-version: '27'
-          distribution: temurin
-          cache: maven
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-resolute-${{ hashFiles('**/pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-resolute-
 
       - name: Build and test
         run: ./mvnw --batch-mode --no-transfer-progress verify

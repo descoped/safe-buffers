@@ -19,6 +19,9 @@ sonar_project := "descoped_safe-buffers"
 newest_jdk := "27"
 # Where recipes keep their logs.
 logs := "target/just"
+# The capabilities (io.descoped.safe.crypto.Capability) each OpenSSL must have, as CI's jobs name them.
+openssl30 := "RANDOM,SHA_256,AES_256_GCM,PBKDF2,RSA,EC_P256,ED25519,TLS"
+openssl35 := openssl30 + ",ARGON2ID,HYBRID_TLS"
 
 default:
     just --list --unsorted
@@ -68,15 +71,21 @@ coverage module="": _jdk
 smoke: _jdk
     src/it/consumer/run.sh
 
-# Tests on Linux in Docker, where memfd_secret is in use, with the pinned Maven. Usage: just linux [modules] [tests]
-linux modules="safe-buffers,safe-buffers-test-support" tests="": (_docker `cat .java-version` modules tests)
+# Tests on Linux in Docker (Ubuntu 26.04, OpenSSL 3.5), where memfd_secret is in use, with the pinned Maven. Usage: just linux [modules] [tests]
+linux modules="safe-buffers,safe-buffers-test-support" tests="": (_docker `cat .java-version` "resolute" openssl35 modules tests)
+
+# The same on OpenSSL 3.0 (Ubuntu 24.04), the library's floor, as CI's Build jobs. Usage: just linux-openssl30 [modules] [tests]
+linux-openssl30 modules="safe-buffers,safe-buffers-test-support" tests="": (_docker `cat .java-version` "noble" openssl30 modules tests)
 
 # The same in Docker on the newest JDK, the JDK of CI's job newest-jdk. Usage: just linux-newest [modules] [tests]
-linux-newest modules="safe-buffers,safe-buffers-test-support" tests="": (_docker newest_jdk modules tests)
+linux-newest modules="safe-buffers,safe-buffers-test-support" tests="": (_docker newest_jdk "resolute" openssl35 modules tests)
 
-_docker jdk modules tests:
+# The image's Ubuntu (its OpenSSL) is named, never left to the tag's default, and so are the capabilities it must have
+# (CapabilityTest): an image that moves to another OpenSSL fails instead of changing what is tested.
+_docker jdk ubuntu capabilities modules tests:
     # The wrapper needs unzip: without it, it downloads the .tar.gz and checks it against the .zip's checksum.
-    docker run --rm -v "$PWD":/src:ro -v safe-buffers-m2:/root/.m2 maven:3-eclipse-temurin-{{jdk}} bash -c \
+    docker run --rm -v "$PWD":/src:ro -v safe-buffers-m2:/root/.m2 -e SAFE_BUFFERS_EXPECT_CAPABILITIES={{capabilities}} \
+        maven:3-eclipse-temurin-{{jdk}}-{{ubuntu}} bash -c \
         'set -o pipefail; (apt-get update -qq && apt-get install -y -qq unzip) >/dev/null 2>&1; \
         cp -r /src /w && cd /w && rm -rf */target target; \
         ./mvnw -B verify -pl {{modules}} -am -Djacoco.skip=true \

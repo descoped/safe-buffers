@@ -36,7 +36,7 @@ public final class RandomBytes {
      * @param length its length in bytes, for example {@link Aes256Gcm#KEY_LENGTH}
      * @return the secret, to close when it is no longer needed
      * @throws IllegalArgumentException if {@code length} is negative
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or its generator fails
+     * @throws SafeBuffersException     if {@link Capability#RANDOM} is not available, or the generator fails
      */
     public static Secret secret(SecretMemory memory, int length) {
         Objects.requireNonNull(memory, "memory");
@@ -51,11 +51,12 @@ public final class RandomBytes {
      *
      * @param out native memory, typically a secret's segment inside {@link SecretMemory#allocate}
      * @throws IllegalArgumentException if {@code out} is on the Java heap or read-only
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or its generator fails
+     * @throws SafeBuffersException     if {@link Capability#RANDOM} is not available, or the generator fails
      */
     public static void fillPrivate(MemorySegment out) {
         Segments.secret(out, Segments.OUTPUT);
         Segments.writable(out, Segments.OUTPUT, 0);
+        Capability.RANDOM.check();
         fill(out, OpenSsl.get().randPrivBytes, CHUNK);
     }
 
@@ -64,10 +65,11 @@ public final class RandomBytes {
      *
      * @param out native or heap memory
      * @throws IllegalArgumentException if {@code out} is read-only
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or its generator fails
+     * @throws SafeBuffersException     if {@link Capability#RANDOM} is not available, or the generator fails
      */
     public static void fill(MemorySegment out) {
         Segments.writable(out, Segments.OUTPUT, 0);
+        Capability.RANDOM.check();
         OpenSsl ssl = OpenSsl.get();
         if (out.isNative()) {
             fill(out, ssl.randBytes, CHUNK);

@@ -1,6 +1,7 @@
 package io.descoped.safe.test;
 
 import io.descoped.safe.SafeBuffersException;
+import io.descoped.safe.crypto.Capability;
 import io.descoped.safe.test.TlsPeers.Pair;
 import io.descoped.safe.tls.TlsContext;
 import io.descoped.safe.tls.TlsSession;
@@ -36,9 +37,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@link TlsSession} (OpenSSL) as a client against the JDK's {@link SSLEngine} as a server ({@link TlsPeers}).
  */
 class TlsSessionTest {
-
-    /** Set (to anything) where OpenSSL 3.5 or later must be found, so that the hybrid key exchange cannot pass unrun. */
-    static final String REQUIRE_HYBRID = "SAFE_BUFFERS_REQUIRE_HYBRID_TLS";
 
     @TempDir
     static Path keys;
@@ -125,23 +123,24 @@ class TlsSessionTest {
     }
 
     /**
-     * Post-quantum key exchange: OpenSSL 3.5 and later offer the hybrid group X25519MLKEM768 (X25519 with ML-KEM-768)
-     * by default, and the client takes it from OpenSSL's defaults. A server that accepts only that group proves it is
-     * offered. On an older OpenSSL the server refuses the handshake, unless {@value #REQUIRE_HYBRID} is set, as in
-     * CI's OpenSSL 3.5 job, where this fails.
+     * Post-quantum key exchange: where {@link Capability#HYBRID_TLS} is available (OpenSSL 3.5 and later), the client
+     * offers the hybrid group X25519MLKEM768 (X25519 with ML-KEM-768), and a server that accepts only that group
+     * proves it. Elsewhere, such a server refuses the handshake. Which of the two a CI job sees is fixed by
+     * {@link CapabilityTest}.
      */
     @Test
-    void theKeyExchangeIsHybridPostQuantumWithOpenSsl35() throws IOException {
+    void theKeyExchangeIsHybridPostQuantumWhereTheCapabilityIsAvailable() throws IOException {
         try (TlsContext context = TlsContext.create(trusted); TlsSession client = context.open("127.0.0.1")) {
             Pair pair = new Pair(client, server);
             SSLParameters parameters = pair.engine.getSSLParameters();
             parameters.setNamedGroups(new String[]{"X25519MLKEM768"});
             pair.engine.setSSLParameters(parameters);
-            try {
+            if (Capability.HYBRID_TLS.isAvailable()) {
                 pair.handshake();
-            } catch (SSLException e) {
-                assertNull(System.getenv(REQUIRE_HYBRID), REQUIRE_HYBRID + " is set, but " + e.getMessage());
-                assertTrue(e.getMessage().toLowerCase(Locale.ROOT).contains("no common named group"), e.getMessage());
+            } else {
+                SSLException refused = assertThrows(SSLException.class, pair::handshake);
+                assertTrue(refused.getMessage().toLowerCase(Locale.ROOT).contains("no common named group"),
+                        refused.getMessage());
             }
         }
     }

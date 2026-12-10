@@ -35,11 +35,12 @@ public final class Sha256 {
      * @param message the bytes to hash
      * @param out     where to write the digest, at least {@link #LENGTH} bytes
      * @throws IllegalArgumentException if {@code out} is too short or read-only
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
+     * @throws SafeBuffersException     if {@link Capability#SHA_256} is not available, or OpenSSL fails
      */
     public static void digest(MemorySegment message, MemorySegment out) {
         Objects.requireNonNull(message, "message");
         Segments.writable(out, Segments.OUTPUT, LENGTH);
+        Capability.SHA_256.check();
         OpenSsl ssl = OpenSsl.get();
         ssl.clearErrors();
         MemorySegment md = call(() -> (MemorySegment) ssl.evpSha256.invokeExact());
@@ -60,7 +61,7 @@ public final class Sha256 {
      * @param out     where to write the result, at least {@link #LENGTH} bytes
      * @throws IllegalArgumentException if the key is on the Java heap or 2 GiB or longer, or {@code out} is too short
      *                                  or read-only
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
+     * @throws SafeBuffersException     if {@link Capability#SHA_256} is not available, or OpenSSL fails
      */
     public static void hmac(MemorySegment key, MemorySegment message, MemorySegment out) {
         Segments.secret(key, "key");
@@ -70,6 +71,7 @@ public final class Sha256 {
             throw new IllegalArgumentException("An HMAC key is at most " + Integer.MAX_VALUE + " bytes");
         }
         int keyLength = (int) key.byteSize();
+        Capability.SHA_256.check();
         OpenSsl ssl = OpenSsl.get();
         ssl.clearErrors();
         MemorySegment md = call(() -> (MemorySegment) ssl.evpSha256.invokeExact());

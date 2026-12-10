@@ -84,7 +84,8 @@ In short, as [Post-quantum security](post-quantum.md) explains in full:
 
 - Encryption is quantum-resistant: AES-256 only in `io.descoped.safe.crypto`, and no RSA or Diffie-Hellman key
   transport.
-- TLS 1.3 offers the hybrid X25519MLKEM768 on OpenSSL 3.5 or later, and prefers 256-bit keys.
+- TLS 1.3 offers the hybrid X25519MLKEM768 where `Capability.HYBRID_TLS` is available (OpenSSL 3.5 or later), and
+  prefers 256-bit keys.
 - The signatures are classical.
 - It follows NIST's post-quantum guidance, not CNSA 2.0, and makes no FIPS claim.
 
@@ -94,7 +95,11 @@ In short, as [Post-quantum security](post-quantum.md) explains in full:
   path). Without it, guarded memory refuses to start rather than run unguarded.
 - **Linux or macOS, on x86_64 or aarch64.** Elsewhere guarded memory refuses.
 - **OpenSSL 3** for the cryptography and TLS (on macOS, Homebrew's `openssl@3`), **OpenSSL 3.2 or later** for
-  Argon2id, and **OpenSSL 3.5 or later** for TLS's hybrid post-quantum key exchange.
+  Argon2id, and **OpenSSL 3.5 or later** for TLS's hybrid post-quantum key exchange. What it can do is proved by
+  self-tests the first time OpenSSL is needed, not assumed from its version; an operation whose capability is missing
+  is refused before it starts, never run on a weaker algorithm. An application requires what it needs at startup
+  (`Capability.require`), so that a platform without it fails there
+  ([Using safe-buffers](usage.md#what-the-platforms-openssl-can-do-capability)).
 - **A locked-memory limit** large enough for the secrets in use.
 - **A seccomp profile**, if any, that allows the calls guarded memory makes ([Using safe-buffers](usage.md#configuration)).
 

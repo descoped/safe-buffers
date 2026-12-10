@@ -147,7 +147,7 @@ public final class SigningKey implements AutoCloseable {
      * @throws IllegalArgumentException if it is not such a key, or not RSA of 2048 to 16384 bits, EC on P-256 or
      *                                  Ed25519, or its halves do not belong together; the message never holds key bytes
      * @throws IllegalStateException    if {@code pkcs8} is closed
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
+     * @throws SafeBuffersException     if the {@link Capability} of the key's kind is not available, or OpenSSL fails
      */
     public static SigningKey fromPkcs8(Secret pkcs8) {
         Objects.requireNonNull(pkcs8, "pkcs8");
@@ -191,7 +191,7 @@ public final class SigningKey implements AutoCloseable {
      * @throws IllegalArgumentException if it is not such a JWK, or its halves do not belong together; the message never
      *                                  holds key bytes
      * @throws IllegalStateException    if {@code jwk} is closed
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
+     * @throws SafeBuffersException     if the {@link Capability} of the key's kind is not available, or OpenSSL fails
      */
     public static SigningKey fromJwk(Secret jwk) {
         Objects.requireNonNull(jwk, "jwk");
@@ -210,13 +210,14 @@ public final class SigningKey implements AutoCloseable {
      * @param type {@link Type#EC_P256} or {@link Type#ED25519}
      * @return the key, to close when it is no longer needed
      * @throws IllegalArgumentException for {@link Type#RSA}, which is read, not generated here
-     * @throws SafeBuffersException     if OpenSSL 3 is not found, or it fails
+     * @throws SafeBuffersException     if the {@link Capability} of the key's kind is not available, or OpenSSL fails
      */
     public static SigningKey generate(Type type) {
         Objects.requireNonNull(type, "type");
         if (type == Type.RSA) {
             throw new IllegalArgumentException("RSA keys are read, not generated: generate an EC_P256 or ED25519 key");
         }
+        capability(type).check();
         OpenSsl ssl = OpenSsl.get();
         try (Arena arena = Arena.ofConfined();
              Native ctx = Native.of(ssl, call(() -> (MemorySegment) ssl.pkeyCtxNewFromName.invokeExact(
@@ -235,12 +236,12 @@ public final class SigningKey implements AutoCloseable {
     }
 
     /**
-     * The key in {@code der}, checked: PKCS#8 and nothing after it, a kind and size this class takes, and halves that
-     * belong together. {@code expected} is the kind a JWK named, {@code algorithm} its {@code alg}, and
-     * {@code ed25519PublicKey} an Ed25519 JWK's {@code x}.
+     * The key in {@code der}, checked: PKCS#8 and nothing after it, a kind and size this class takes and the platform
+     * has ({@link Capability}), and halves that belong together. {@code expected} is the kind a JWK named,
+     * {@code algorithm} its {@code alg}, and {@code ed25519PublicKey} an Ed25519 JWK's {@code x}.
      */
-    private static SigningKey load(OpenSsl ssl, MemorySegment der, @Nullable Type expected,
-                                   @Nullable SignatureAlgorithm algorithm, @Nullable MemorySegment ed25519PublicKey) {
+    static SigningKey load(OpenSsl ssl, MemorySegment der, @Nullable Type expected,
+                           @Nullable SignatureAlgorithm algorithm, @Nullable MemorySegment ed25519PublicKey) {
         ssl.clearErrors();
         MemorySegment pkey = decode(ssl, der);
         Type type;
@@ -249,6 +250,7 @@ public final class SigningKey implements AutoCloseable {
             if (expected != null && type != expected) {
                 throw new IllegalArgumentException("The key is not the JWK's kty");
             }
+            capability(type).check();
             pairwise(ssl, pkey);
             if (ed25519PublicKey != null) {
                 checkEd25519(ssl, pkey, ed25519PublicKey);
@@ -258,6 +260,15 @@ public final class SigningKey implements AutoCloseable {
             throw e;
         }
         return new SigningKey(type, algorithm == null ? type.algorithms() : List.of(algorithm), pkey);
+    }
+
+    /** What a key of {@code type} needs of the platform. */
+    private static Capability capability(Type type) {
+        return switch (type) {
+            case RSA -> Capability.RSA;
+            case EC_P256 -> Capability.EC_P256;
+            case ED25519 -> Capability.ED25519;
+        };
     }
 
     private static MemorySegment decode(OpenSsl ssl, MemorySegment der) {

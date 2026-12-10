@@ -8,11 +8,12 @@ How to build and test safe-buffers, how its tests are written, and what a change
 - **JDK 25**, the baseline in `.java-version`. Every class file is Java 25, whatever JDK builds it. `just` finds the
   JDK: `JAVA_HOME` if it is that version, then macOS's `java_home`, Homebrew's `openjdk@25` and the usual Linux paths.
   Every recipe that builds refuses another JDK.
-- **OpenSSL 3**: `brew install openssl@3` on macOS; `libssl3` on Debian and Ubuntu. The Argon2id tests need OpenSSL
-  3.2 or later. On an older one they check that Argon2id is refused clearly, unless `SAFE_BUFFERS_REQUIRE_ARGON2` is
-  set, as in CI's OpenSSL 3.5 job, where they fail instead. The test of TLS's hybrid post-quantum key exchange
-  (`TlsSessionTest`) needs OpenSSL 3.5 or later the same way. On an older OpenSSL it checks that a server taking only
-  X25519MLKEM768 refuses the handshake, unless `SAFE_BUFFERS_REQUIRE_HYBRID_TLS` is set, as in that job.
+- **OpenSSL 3**: `brew install openssl@3` on macOS; `libssl3` on Debian and Ubuntu. A test of what not every
+  OpenSSL has (Argon2id, the hybrid post-quantum key exchange in `TlsSessionTest`) runs where its `Capability` is
+  available, and elsewhere checks that it is refused clearly. So that such a test cannot pass by checking a refusal
+  where the capability should be there, `SAFE_BUFFERS_EXPECT_CAPABILITIES` names the capabilities a platform must
+  have, separated by commas: `CapabilityTest` fails unless they are exactly those available. Every CI job and every
+  Docker recipe sets it; unset, the test asks only for OpenSSL 3.0's.
 - **[just](https://github.com/casey/just)** for the recipes, and **Docker** for the Linux tests on macOS.
 - **No Maven install.** `./mvnw` downloads the pinned Maven (`.mvn/wrapper/maven-wrapper.properties`) and checks it
   against `distributionSha256Sum`.
@@ -37,7 +38,8 @@ just build                       # compile with -Xlint:all -Werror, and every te
 just check                       # what CI checks: build, Javadoc with doclint, the JPMS smoke test
 just test <module> [pattern]     # one module (and what it needs), optionally some tests: just test safe-buffers 'SecretMemory*'
 just repeat <module> <pattern> [n]  # a test n times in a row, one result per run (flakiness)
-just linux [modules] [tests]     # the tests on Linux in Docker, where memfd_secret is in use
+just linux [modules] [tests]     # the tests on Linux in Docker (Ubuntu 26.04, OpenSSL 3.5), where memfd_secret is in use
+just linux-openssl30 [modules] [tests]  # the same on OpenSSL 3.0 (Ubuntu 24.04), the library's floor
 just linux-newest [modules] [tests]  # the same on the newest JDK
 just soak [calls]                # native memory stays flat over many decryptions, half failing (not in the build)
 just coverage [module]           # JaCoCo per module in <module>/target/site/jacoco, a summary of one
@@ -50,7 +52,8 @@ Without `just`, `./mvnw verify` builds and tests everything; Surefire already pa
 `--enable-native-access=io.descoped.safe`.
 
 Test on both platforms before a pull request: macOS (Homebrew `openssl@3`) with `just build`, and Linux with
-`just linux`. Linux is where `memfd_secret` is in use, and CI builds on Linux x86_64 and aarch64 only.
+`just linux`, and with `just linux-openssl30` for a change to what depends on OpenSSL's version. Linux is where
+`memfd_secret` is in use, and CI builds on Linux x86_64 and aarch64 only.
 
 ## How the tests are written
 
@@ -89,14 +92,18 @@ Test on both platforms before a pull request: macOS (Homebrew `openssl@3`) with 
 
 `.github/workflows/ci.yml` runs on pushes to `main`, on pull requests against it, and by hand. A change to Markdown,
 `.claude/`, `LICENSE`, `.gitignore`, `.github/renovate.json` or `.github/workflows/claude.yml` alone starts no run.
+Every runner and image names its Ubuntu release, never `ubuntu-latest` or an image's default, because the release
+decides the OpenSSL, and every job names the capabilities its OpenSSL must have (`SAFE_BUFFERS_EXPECT_CAPABILITIES`).
 
-- **Build** on Linux x86_64, and aarch64 while the repository is public, on the baseline JDK with the runner's
-  OpenSSL 3.0. It builds, tests, makes the Javadoc and runs the JPMS smoke test. On x86_64, for pushes and for pull
-  requests from this repository (not from forks), it adds coverage and the SonarCloud analysis; a failed analysis
-  does not fail the build, and SonarCloud's own check on the pull request reports the result.
-- **Build (OpenSSL 3.5)**, where Argon2id and the hybrid post-quantum TLS key exchange are required.
-- **Build (JDK 27)**: the tests on the newest JDK, which users run. Its JDK is bumped when a JDK is released, always
-  to a GA release, never to an early-access one, together with `newest_jdk` in the `justfile`.
+- **Build** on Linux x86_64, and aarch64 while the repository is public, on the baseline JDK with Ubuntu 24.04's
+  OpenSSL 3.0, the library's floor. It builds, tests, makes the Javadoc and runs the JPMS smoke test.
+- **Build (OpenSSL 3.5)**, in Ubuntu 26.04, where every capability is expected, Argon2id and the hybrid
+  post-quantum TLS key exchange included. For pushes and for pull requests from this repository (not from forks), it
+  adds coverage and the SonarCloud analysis, here because the most code runs here; a failed analysis does not fail
+  the build, and SonarCloud's own check on the pull request reports the result.
+- **Build (JDK 27)**: the tests on the newest JDK, which users run, in Ubuntu 26.04 with OpenSSL 3.5. Its JDK is
+  bumped when a JDK is released, always to a GA release, never to an early-access one, together with `newest_jdk` in
+  the `justfile`.
 - **Publish SNAPSHOTs**, after all of them pass, on `main` only: `X.Y.Z-SNAPSHOT` to `https://maven.descoped.io/`.
   Other branches and pull requests publish nothing.
 

@@ -21,7 +21,8 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 /**
  * The OpenSSL 3 calls TLS and the digests need, through the Foreign Function &amp; Memory API, from the system's
  * {@code libssl} and {@code libcrypto}: {@code libssl.so.3} on Linux, Homebrew's {@code openssl@3} on macOS. Nothing
- * is bundled.
+ * is bundled. Every call bound here is in OpenSSL 3.0; what a platform's OpenSSL can actually do is proved by the
+ * self-tests of {@code io.descoped.safe.crypto.Capability}, never inferred from {@link #version}.
  *
  * <p>OpenSSL's error queue is per thread. A virtual thread can move to another carrier between two calls, so an
  * error read from the queue may be missing; it is used for messages only, and a failure is reported either way.
@@ -157,6 +158,11 @@ public final class OpenSsl {
     public final MethodHandle digestSign;
     /** {@link #digestSign} as a critical call, for a message on the heap (a message is not secret). */
     public final MethodHandle digestSignCritical;
+    /** Key encapsulation, for the self-test of TLS's hybrid key exchange. */
+    public final MethodHandle pkeyEncapsulateInit;
+    public final MethodHandle pkeyEncapsulate;
+    public final MethodHandle pkeyDecapsulateInit;
+    public final MethodHandle pkeyDecapsulate;
 
     private static final class Holder {
         static final OpenSsl INSTANCE = new OpenSsl();
@@ -303,6 +309,22 @@ public final class OpenSsl {
         FunctionDescriptor sign = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG);
         digestSign = b.bind("EVP_DigestSign", sign);
         digestSignCritical = b.critical("EVP_DigestSign", sign);
+        FunctionDescriptor kemInit = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS);
+        pkeyEncapsulateInit = b.bind("EVP_PKEY_encapsulate_init", kemInit);
+        pkeyEncapsulate = b.bind("EVP_PKEY_encapsulate",
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS));
+        pkeyDecapsulateInit = b.bind("EVP_PKEY_decapsulate_init", kemInit);
+        pkeyDecapsulate = b.bind("EVP_PKEY_decapsulate",
+                FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG));
+    }
+
+    /**
+     * The version, for messages: {@code 3.5.9}.
+     *
+     * @return major, minor and patch
+     */
+    public String versionText() {
+        return (version >>> 28 & 0xF) + "." + (version >>> 20 & 0xFF) + "." + (version >>> 4 & 0xFF);
     }
 
     /** {@code libssl} and {@code libcrypto}, from the first place that has both. */
@@ -330,7 +352,8 @@ public final class OpenSsl {
             return SymbolLookup.libraryLookup("libssl.so.3", global)
                     .or(SymbolLookup.libraryLookup("libcrypto.so.3", global));
         } catch (IllegalArgumentException _) {
-            throw missing(tried, "install OpenSSL 3 (on Debian and Ubuntu, the libssl3 package)");
+            throw missing(tried, "install OpenSSL 3 (on Debian and Ubuntu, the libssl3 package); OpenSSL 4"
+                    + " (libssl.so.4) is not supported by this version of safe-buffers");
         }
     }
 

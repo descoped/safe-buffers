@@ -19,9 +19,43 @@ Only `io.descoped.safe` makes restricted calls, so no other module needs the fla
   the `libssl3` package, which minimal and distroless images may lack); `brew install openssl@3` on macOS, where only
   Homebrew's locations (`/opt/homebrew/opt/openssl@3/lib`, `/usr/local/opt/openssl@3/lib`) are searched. It is
   loaded on first use; guarded memory alone does not need it. Argon2id needs OpenSSL 3.2 or later (Ubuntu 24.04 has
-  3.0; Debian 13 and current Homebrew have 3.5), and TLS's hybrid post-quantum key exchange needs 3.5 or later.
+  3.0; Debian 13 and current Homebrew have 3.5), and TLS's hybrid post-quantum key exchange needs 3.5 or later: an
+  application that needs them says so at startup, with `Capability.require` (below).
 
 An application module `requires io.descoped.safe`. The library has no runtime dependency.
+
+### What the platform's OpenSSL can do: `Capability`
+
+The library works with OpenSSL 3.0 and later, and the application decides what more it needs. Each
+`io.descoped.safe.crypto.Capability` is proved by a self-test, never assumed from OpenSSL's version: its operations run
+once through the library's own code on known answers from their standards (FIPS 180, RFC 4231, the GCM specification,
+C2SP's XAES-256-GCM, RFC 7914, RFC 8032, RFC 9500, and the Argon2 reference implementation's), and a TLS context is set
+up with the library's settings. An OpenSSL that is new enough but lacks an algorithm, for example because its
+configuration loads no provider with it, does not have that capability.
+
+Capability | What it covers | OpenSSL
+---|---|---
+`RANDOM` | `RandomBytes`, and the nonces and keys the library makes | 3.0
+`SHA_256` | `Sha256`: SHA-256 and HMAC-SHA256 | 3.0
+`AES_256_GCM` | `Aes256Gcm` and `XAes256Gcm` | 3.0
+`PBKDF2` | `Pbkdf2` | 3.0
+`ARGON2ID` | `Argon2id` | 3.2
+`RSA`, `EC_P256`, `ED25519` | `SigningKey`s of each kind | 3.0
+`TLS` | `TlsContext` and `TlsSession` | 3.0
+`HYBRID_TLS` | TLS 1.3's hybrid post-quantum key exchange X25519MLKEM768, which every `TlsContext` then offers | 3.5
+
+An application that needs a capability asks for it once at startup, so that a platform without it fails there, with one
+message that says what is missing and why, and not at its first request:
+
+```java
+Capability.require(Capability.AES_256_GCM, Capability.HYBRID_TLS);   // throws SafeBuffersException otherwise
+```
+
+The self-tests run once per process, at the first call that needs OpenSSL (or the first `require`, `available` or
+`isAvailable`), and take some tens of milliseconds. Their result is logged once, at INFO: the OpenSSL version, what
+is available, and why anything else is not. A capability whose self-test fails although the OpenSSL version should
+have it is logged as a WARNING. Every operation also checks what it needs before it starts and refuses with the same
+reason, so nothing fails halfway because the platform lacks it. `Capability.available()` lists what the platform has.
 
 ## Guarded memory: `SecretMemory` and `Secret`
 
@@ -226,8 +260,9 @@ try (Secret key = Pbkdf2.derive(memory, password, MemorySegment.ofArray(salt), P
 
 - **Argon2id** (RFC 9106) is memory-hard and the better choice where it is free. `Parameters(memoryKiB, passes,
   lanes)`; at least 19,456 KiB and 2 passes (OWASP's minimum), a 16-byte salt and a 16-byte key.
-  `Parameters.RECOMMENDED` is RFC 9106's second recommendation: 64 MiB, 3 passes, 4 lanes. It needs **OpenSSL 3.2 or
-  later**; on OpenSSL 3.0 or 3.1 it throws a `SafeBuffersException` that says so, and everything else works. OpenSSL
+  `Parameters.RECOMMENDED` is RFC 9106's second recommendation: 64 MiB, 3 passes, 4 lanes. It needs
+  **`Capability.ARGON2ID`** (OpenSSL 3.2 or later); where that is not available it throws a `SafeBuffersException` that
+  says why, and everything else works. OpenSSL
   works in `memoryKiB` of native memory of its own, wiped and freed once the key is derived; that memory is not
   locked against swapping while the derivation runs.
 - **PBKDF2-HMAC-SHA256**: at least 600,000 iterations (OWASP's recommendation), a 16-byte salt and a 16-byte key.
@@ -309,17 +344,18 @@ The callbacks are a `Function` and a `Consumer`, so the loops around the session
 - TLS 1.3 and 1.2, or TLS 1.3 only with `TlsContext.create(caFile, TlsContext.Version.TLS_1_3)`, which refuses a
   server that speaks only TLS 1.2. AES-GCM or ChaCha20-Poly1305 only, 256-bit keys first and AES-128-GCM last; no
   renegotiation, no compression.
-- The key exchange is ECDHE: X25519, P-256, X448, P-521 and P-384. On OpenSSL 3.5 or later, TLS 1.3
-  also offers the hybrid post-quantum X25519MLKEM768, in OpenSSL's own order ([Post-quantum
-  security](post-quantum.md)). Finite-field DHE is not offered: every TLS 1.3 server must support P-256, and in
-  this library's tests some TLS 1.3 handshakes over it with the JDK's server failed (up to 8 in 1,000), while none
-  over an elliptic curve did.
+- The key exchange is ECDHE: X25519, P-256, X448, P-521 and P-384. Where `Capability.HYBRID_TLS` is available
+  (OpenSSL 3.5 or later), TLS 1.3 also offers the hybrid post-quantum X25519MLKEM768, in OpenSSL's own order
+  ([Post-quantum security](post-quantum.md)); an application that must have it requires it at startup.
+  Finite-field DHE is not offered: every TLS 1.3 server must support P-256, and in this library's tests some TLS 1.3
+  handshakes over it with the JDK's server failed (up to 8 in 1,000), while none over an elliptic curve did.
 - **The same on every platform.** The library sets the versions, the ciphers and the groups, and an OpenSSL
   security level of at least 2 (112 bits: RSA keys of 2048 bits or more, no SHA-1 signatures). The system's OpenSSL
   configuration (`openssl.cnf`, a distribution's crypto policy) does not change the ciphers or the groups, and can
   only raise the security level, not lower it. That is on purpose: a connection gets the same protection, the
-  hybrid key exchange included, wherever it runs, and an administrator cannot narrow its ciphers or groups. On
-  OpenSSL 3.0 to 3.4, a curve that the loaded providers lack is left out.
+  hybrid key exchange included, wherever it runs, and an administrator cannot narrow its ciphers or groups. Where
+  `Capability.HYBRID_TLS` is not available, the groups are those five curves, and one that the loaded providers lack
+  is left out.
 - **Tested against the JDK's TLS** on JDK 25 and the newest JDK, with OpenSSL 3.0 and 3.5: every cipher suite, group
   and kind of server certificate (P-256, P-384, RSA, Ed25519) that the client offers reaches a JDK server that takes
   only that one, and the JDK's CBC and finite-field DHE suites, which the client does not offer, are refused.
@@ -404,11 +440,11 @@ try (Secret text = memory.read(channel, 64);                                // t
 
 Every failure of the memory, the OpenSSL binding, the cryptography or TLS setup is a `SafeBuffersException`
 (unchecked): no native access, an unsupported platform, memory that cannot be mapped or locked, OpenSSL 3 not found,
-or an operation OpenSSL refused. An argument the library refuses (a heap segment where native memory is needed, a
-key or a parameter of the wrong size or kind, a malformed input) is an `IllegalArgumentException`, and a closed
-object, or a nonce used twice, an `IllegalStateException`. Reading a channel can throw the channel's `IOException`.
-TLS failures on a connection are `javax.net.ssl.SSLException`s, a failed handshake an `SSLHandshakeException`. No
-message holds a secret value.
+a `Capability` the platform's OpenSSL does not have, or an operation OpenSSL refused. An argument the library refuses
+(a heap segment where native memory is needed, a key or a parameter of the wrong size or kind, a malformed input) is
+an `IllegalArgumentException`, and a closed object, or a nonce used twice, an `IllegalStateException`. Reading a
+channel can throw the channel's `IOException`. TLS failures on a connection are `javax.net.ssl.SSLException`s, a
+failed handshake an `SSLHandshakeException`. No message holds a secret value.
 
 ## Testing with the canary harness
 
