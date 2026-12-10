@@ -6,7 +6,7 @@
     <!-- Parent and aggregator of every module. All modules share this version and are released together. -->
     <groupId>io.descoped.safe</groupId>
     <artifactId>safe-buffers-project</artifactId>
-    <version>0.1.1-SNAPSHOT</version>
+    <version>0.2.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <name>Safe Buffers Project</name>
@@ -40,7 +40,7 @@
         <excludedGroups>soak</excludedGroups>
         <!-- Reproducible builds: every jar entry gets this time, so the same tag builds the same bytes.
              release:prepare sets it to the release time. -->
-        <project.build.outputTimestamp>2026-12-09T19:30:14Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-10T13:16:36Z</project.build.outputTimestamp>
 
         <!-- Dependency versions, as properties: the library has no runtime dependency. -->
         <jspecify.version>1.0.1</jspecify.version>

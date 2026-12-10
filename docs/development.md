@@ -9,11 +9,11 @@ How to build and test safe-buffers, how its tests are written, and what a change
   JDK: `JAVA_HOME` if it is that version, then macOS's `java_home`, Homebrew's `openjdk@25` and the usual Linux paths.
   Every recipe that builds refuses another JDK.
 - **OpenSSL 3**: `brew install openssl@3` on macOS; `libssl3` on Debian and Ubuntu. A test of what not every
-  OpenSSL has (Argon2id, the hybrid post-quantum key exchange in `TlsSessionTest`) runs where its `Capability` is
-  available, and elsewhere checks that it is refused clearly. So that such a test cannot pass by checking a refusal
-  where the capability should be there, `SAFE_BUFFERS_EXPECT_CAPABILITIES` names the capabilities a platform must
-  have, separated by commas: `CapabilityTest` fails unless they are exactly those available. Every CI job and every
-  Docker recipe sets it; unset, the test asks only for OpenSSL 3.0's.
+  OpenSSL has (Argon2id, ML-DSA in `MlDsaTest`, the hybrid post-quantum key exchange in `TlsSessionTest`) runs where
+  its `Capability` is available, and elsewhere checks that it is refused clearly. So that such a test cannot pass by
+  checking a refusal where the capability should be there, `SAFE_BUFFERS_EXPECT_CAPABILITIES` names the capabilities
+  a platform must have, separated by commas: `CapabilityTest` fails unless they are exactly those available. Every CI
+  job and every Docker recipe sets it; unset, the test asks only for OpenSSL 3.0's.
 - **[just](https://github.com/casey/just)** for the recipes, and **Docker** for the Linux tests on macOS.
 - **No Maven install.** `./mvnw` downloads the pinned Maven (`.mvn/wrapper/maven-wrapper.properties`) and checks it
   against `distributionSha256Sum`.
@@ -97,7 +97,7 @@ decides the OpenSSL, and every job names the capabilities its OpenSSL must have 
 
 - **Build** on Linux x86_64, and aarch64 while the repository is public, on the baseline JDK with Ubuntu 24.04's
   OpenSSL 3.0, the library's floor. It builds, tests, makes the Javadoc and runs the JPMS smoke test.
-- **Build (OpenSSL 3.5)**, in Ubuntu 26.04, where every capability is expected, Argon2id and the hybrid
+- **Build (OpenSSL 3.5)**, in Ubuntu 26.04, where every capability is expected, Argon2id, ML-DSA and the hybrid
   post-quantum TLS key exchange included. For pushes and for pull requests from this repository (not from forks), it
   adds coverage and the SonarCloud analysis, here because the most code runs here; a failed analysis does not fail
   the build, and SonarCloud's own check on the pull request reports the result.
