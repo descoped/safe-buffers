@@ -23,7 +23,8 @@ outside this repository, as are plans and work notes: the repository holds only 
 | `safe-buffers-test-support` | `io.descoped.safe.test.support` | the canary heap-dump harness (`HeapCanary`, `HeapDump`, `CanaryScan`), published for users' test scope |
 | `safe-buffers-coverage` | n/a | one JaCoCo report over every module, for SonarCloud; never published |
 
-0.1.0 is the first release; 0.2.0 added ML-DSA, `Capability` and the require-hybrid TLS mode.
+0.1.0 is the first release; 0.2.0 added ML-DSA, `Capability` and the require-hybrid TLS mode; 0.3.0 added
+SecP384r1MLKEM1024 with the require-ML-KEM-1024 TLS mode, and EC P-384 (ES384).
 
 ## Invariants (never violate)
 

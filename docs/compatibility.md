@@ -58,7 +58,7 @@ that has safe-buffers through more than one library chooses the version itself:
         <dependency>
             <groupId>io.descoped.safe</groupId>
             <artifactId>safe-buffers</artifactId>
-            <version>0.2.0</version>
+            <version>0.3.0</version>
         </dependency>
     </dependencies>
 </dependencyManagement>
