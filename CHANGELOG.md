@@ -10,6 +10,14 @@ under "Breaking" in its release, with what to do ([versions](https://github.com/
 
 ## 0.3.0
 
+The stronger post-quantum key exchange, and ECDSA on P-384. TLS 1.3 now also offers SecP384r1MLKEM1024, ECDH on
+P-384 with ML-KEM-1024 (FIPS 203, security category 5), and `TlsContext` can require it alone; `SigningKey` reads,
+generates and signs with EC P-384 keys (ES384). The library is now tested with OpenSSL's FIPS provider as OpenSSL's
+only provider, with no FIPS 140 claim. What 0.2.0 did needs the same OpenSSL as before; the new hybrid needs OpenSSL
+3.5 or later, and P-384 OpenSSL 3.0. OpenSSL 4 is not loaded. Upgrading from 0.2.0: an application that neither
+switches over the enums below without a `default`, nor relies on P-384 keys being refused, nor matches exception
+messages needs no code change (Breaking, below).
+
 ### Breaking
 
 - **New enum constants.** `TlsContext.KeyExchange` has `REQUIRE_ML_KEM_1024`, `Capability` has
