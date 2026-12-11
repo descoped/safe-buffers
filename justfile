@@ -191,7 +191,7 @@ sonar pr:
     case "$code" in \
         200) ;; \
         401|403) echo "SonarCloud refused the token in ~/.sonar-token (HTTP $code)"; exit 1 ;; \
-        404) echo "No SonarCloud analysis for pull request {{pr}} (a docs-only change runs no CI)"; exit 1 ;; \
+        404) echo "No SonarCloud analysis of pull request {{pr}}: not done yet, or docs only (no CI)"; exit 1 ;; \
         *) echo "SonarCloud answered HTTP $code"; exit 1 ;; \
     esac
     python3 -c "import json; d=json.load(open('{{logs}}/gate.json'))['projectStatus']; print('gate', d['status'], [(c['metricKey'], c.get('actualValue')) for c in d['conditions'] if c['status'] != 'OK' or 'coverage' in c['metricKey']])"

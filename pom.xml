@@ -225,10 +225,9 @@
                 <sonar.organization>descoped</sonar.organization>
                 <sonar.projectKey>descoped_safe-buffers</sonar.projectKey>
                 <sonar.coverage.jacoco.xmlReportPaths>${maven.multiModuleProjectDirectory}/safe-buffers-coverage/target/site/jacoco-aggregate/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
-                <!-- The OpenSSL binding: every TLS and crypto test runs through it, but its other branches are loading
-                     on the other OS (CI is Linux), a missing or old OpenSSL, and native calls that throw, which no
-                     single environment reaches. -->
-                <sonar.coverage.exclusions>**/io/descoped/safe/internal/OpenSsl.java</sonar.coverage.exclusions>
+                <!-- The scanner waits for the quality gate and fails when it fails, so CI gates on it. Only
+                     CI uses this profile (job openssl); no just recipe does. -->
+                <sonar.qualitygate.wait>true</sonar.qualitygate.wait>
             </properties>
             <build>
                 <plugins>
