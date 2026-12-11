@@ -25,8 +25,9 @@ for today all the same:
     hybrid solutions, and symmetric methods where they can replace public-key cryptography.
   - **The UK's NCSC** sets 2028 for discovery and a plan, 2031 for the highest-priority migrations, and 2035 for
     completing migration.
-  - **The NSA's CNSA 2.0** is required in all new acquisitions for US national security systems from
-    1 January 2027.
+  - **The NSA's CNSA 2.0**: under CNSSP 15, as the NSA's FAQ states, it is required in all new acquisitions for US
+    national security systems by 1 January 2027. Equipment that cannot support it is to be phased out by
+    31 December 2030, and it is mandated by 31 December 2031.
 
 The market has moved with them. About 70% of browser traffic to Cloudflare used post-quantum encryption in
 September 2026. F5 Labs found post-quantum key exchange on 54% of the top million websites, but on only 22% of those
@@ -108,16 +109,18 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
 | PBKDF2-HMAC-SHA256 | `Pbkdf2` | approved (SP 800-132) | no |
 | Argon2id | `Argon2id` | not a NIST standard (RFC 9106) | no |
 | X25519MLKEM768 | TLS 1.3, OpenSSL 3.5 or later; the JDK's TLS | ML-KEM-768 approved, the recommended default; a hybrid with it is allowed (SP 800-56C) | no: ML-KEM-1024 |
-| SecP384r1MLKEM1024 | TLS 1.3, OpenSSL 3.5 or later; alone with `REQUIRE_ML_KEM_1024` | ML-KEM-1024 approved, category 5; a hybrid with it is allowed (SP 800-56C) | ML-KEM-1024 is CRYSTALS-Kyber at Level V, as CNSA 2.0 requires, here in a hybrid with CNSA 1.0's ECDH on P-384; CNSA 2.0 says protocol standards may allow or require a hybrid |
+| SecP384r1MLKEM1024 | TLS 1.3, OpenSSL 3.5 or later; alone with `REQUIRE_ML_KEM_1024` | ML-KEM-1024 approved, category 5; a hybrid with it is allowed (SP 800-56C) | ML-KEM-1024 is the parameter set CNSA 2.0 requires, here in a hybrid with CNSA 1.0's ECDH on P-384. CNSA 2.0 does not require a hybrid, and counts one as compliant only where the NSA has identified it |
 | ChaCha20-Poly1305 | TLS | not a NIST standard (RFC 8439) | no |
 | AES-128-GCM | TLS, last | approved, category 1 | no |
 | ECDHE | TLS, besides the hybrid; OpenSSL before 3.5; TLS 1.2 | deprecated after 2030, disallowed after 2035 | no |
 | PS256, RS256, ES256, EdDSA | `SigningKey`; mutual TLS with PS256 or RS256 (RSA keys) | deprecated after 2030, disallowed after 2035 | no: a post-quantum signature |
-| ES384 | `SigningKey` | deprecated after 2030, disallowed after 2035 | no: ECDSA on P-384 is CNSA 1.0's signature, which CNSA 2.0 replaces with CRYSTALS-Dilithium (ML-DSA-87) |
-| ML-DSA-44, ML-DSA-65, ML-DSA-87 | `SigningKey`, OpenSSL 3.5 or later | approved (FIPS 204), categories 2, 3 and 5 | ML-DSA-87 only: CNSA 2.0 names CRYSTALS-Dilithium at Level V, which FIPS 204 standardised as ML-DSA-87 (category 5) |
+| ES384 | `SigningKey` | deprecated after 2030, disallowed after 2035 | no: ECDSA on P-384 is CNSA 1.0's signature, which CNSA 2.0 replaces with ML-DSA-87 |
+| ML-DSA-44, ML-DSA-65, ML-DSA-87 | `SigningKey`, OpenSSL 3.5 or later | approved (FIPS 204), categories 2, 3 and 5 | ML-DSA-87 only, for all classification levels (category 5) |
 
 So safe-buffers follows NIST's post-quantum guidance where it is post-quantum, and says where it is not. It does not
-meet CNSA 2.0, which only systems under the NSA's rules need. It is not a FIPS 140 validated module, and makes no
+meet CNSA 2.0, which only systems under the NSA's rules need: those count as compliant only when they use CNSA 2.0's
+algorithms in a manner the NSA approves, such as a product validated against a NIAP Protection Profile, and offering
+the right parameter sets is not that. It is not a FIPS 140 validated module, and makes no
 FIPS claim: it uses the system's OpenSSL, whatever that is configured with. How it behaves with OpenSSL's FIPS
 provider is in [Compatibility](compatibility.md#with-openssls-fips-provider).
 
@@ -133,16 +136,18 @@ provider is in [Compatibility](compatibility.md#with-openssls-fips-provider).
   TlsContext.KeyExchange.REQUIRE_HYBRID)` offers the hybrids alone, so no connection's keys rest on classical
   cryptography alone. A server with neither is refused at the handshake, and a platform without
   `Capability.HYBRID_TLS` when the context is created.
-- **Require ML-KEM-1024 where CNSA 2.0 applies**: `TlsContext.KeyExchange.REQUIRE_ML_KEM_1024` instead offers
-  SecP384r1MLKEM1024 alone, with `Capability.require(Capability.HYBRID_TLS_ML_KEM_1024)` at startup. A server
-  without it is refused at the handshake.
+- **Require ML-KEM-1024 where its strength is wanted**: `TlsContext.KeyExchange.REQUIRE_ML_KEM_1024` instead
+  offers SecP384r1MLKEM1024 alone, with `Capability.require(Capability.HYBRID_TLS_ML_KEM_1024)` at startup. A server
+  without it is refused at the handshake. ML-KEM-1024 is CNSA 2.0's parameter set, but this does not make a system
+  CNSA 2.0 compliant (see [Against which standard](#against-which-standard)).
 - **Run a current JDK** for the JDK's own TLS, and keep its default groups.
 - **Encrypt what must stay confidential for years** with `Aes256Gcm` or `XAes256Gcm`, and don't send its key under
   classical public-key cryptography.
 - **Know which signatures must last.** Short-lived ones (a TLS handshake, a token that expires in minutes) are fine
   classical until the deadlines. Long-lived ones need a post-quantum signature: an ML-DSA `SigningKey`, with
   `Capability.require(Capability.ML_DSA)` at startup, and a verifier that takes ML-DSA. Where CNSA 2.0 applies,
-  that is ML-DSA-87.
+  that is ML-DSA-87, its parameter set; using it does not make a system compliant (see
+  [Against which standard](#against-which-standard)).
 
 ## Sources
 
@@ -173,11 +178,13 @@ made them.
   <https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography>
 - NCSC, *Timelines for migration to post-quantum cryptography*: <https://www.ncsc.gov.uk/guidance/pqc-migration-timelines>
 - NSA, *Announcing the Commercial National Security Algorithm Suite 2.0*, Cybersecurity Advisory PP-22-1338,
-  version 1.0, September 2022 (Table III: CRYSTALS-Kyber and CRYSTALS-Dilithium, Level V parameters for all
-  classification levels; footnote 1, at the transition timeline: hybrids "may be allowed or required due to protocol
-  standards"; Table V, CNSA 1.0: ECDH and ECDSA on P-384):
+  version 1.0, September 2022 (Table V, CNSA 1.0: ECDH and ECDSA on P-384):
   <https://media.defense.gov/2025/May/30/2003728741/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS.PDF>
-- NSA, *CNSA 2.0 FAQ*, version 2.2, October 2026:
+- NSA, *Commercial National Security Algorithm Suite 2.0 and Quantum Computing Frequently Asked Questions*,
+  Cybersecurity Information Sheet U/OO/6072712-26, PP-26-3194, version 2.2, October 2026 (the CNSA 2.0 table:
+  ML-KEM-1024 and ML-DSA-87 for all classification levels; Timeframe: CNSSP 15's dates; Hybrids and composites:
+  hybrids not required, and compliant only where the NSA has identified them; compliance in an NSA-approved manner,
+  such as NIAP validation):
   <https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0__FAQ_v2.2.PDF>
 - Cloudflare, *Is your domain using post-quantum encryption? Now you can see for yourself*, September 2026:
   <https://blog.cloudflare.com/post-quantum-visibility/>

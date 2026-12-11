@@ -50,6 +50,9 @@ under "Breaking" in its release, with what to do ([versions](https://github.com/
   ([Compatibility](https://github.com/descoped/safe-buffers-project/blob/main/docs/compatibility.md#with-openssls-fips-provider)).
   No FIPS 140 claim.
 - The hybrids are cited from RFC 10024, the published form of the IETF draft.
+- CNSA 2.0 is described from the NSA's FAQ, version 2.2 (October 2026): its dates (2027, 2030, 2031), and that a
+  hybrid such as SecP384r1MLKEM1024 counts as compliant only where the NSA has identified it. `REQUIRE_ML_KEM_1024`
+  uses CNSA 2.0's parameter set and does not make a system CNSA 2.0 compliant.
 
 ## 0.2.0
 
