@@ -229,6 +229,8 @@
                      on the other OS (CI is Linux), a missing or old OpenSSL, and native calls that throw, which no
                      single environment reaches. -->
                 <sonar.coverage.exclusions>**/io/descoped/safe/internal/OpenSsl.java</sonar.coverage.exclusions>
+                <!-- The scanner waits for the quality gate and fails when it fails, so CI gates on it. -->
+                <sonar.qualitygate.wait>true</sonar.qualitygate.wait>
             </properties>
             <build>
                 <plugins>

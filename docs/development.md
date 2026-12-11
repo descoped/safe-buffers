@@ -100,8 +100,9 @@ decides the OpenSSL, and every job names the capabilities its OpenSSL must have 
   OpenSSL 3.0, the library's floor. It builds, tests, makes the Javadoc and runs the JPMS smoke test.
 - **Build (OpenSSL 3.5)**, in Ubuntu 26.04, where every capability is expected, Argon2id, ML-DSA and the hybrid
   post-quantum TLS key exchange included. For pushes and for pull requests from this repository (not from forks), it
-  adds coverage and the SonarCloud analysis, here because the most code runs here; a failed analysis does not fail
-  the build, and SonarCloud's own check on the pull request reports the result.
+  adds coverage and the SonarCloud analysis, here because the most code runs here. The job fails when SonarCloud's
+  quality gate fails, or when no analysis is made (after an outage at SonarCloud, re-run it), so no SNAPSHOT is
+  published past a failed gate.
 - **Build (JDK 27)**: the tests on the newest JDK, which users run, in Ubuntu 26.04 with OpenSSL 3.5. Its JDK is
   bumped when a JDK is released, always to a GA release, never to an early-access one, together with `newest_jdk` in
   the `justfile`.
