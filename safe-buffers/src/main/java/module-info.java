@@ -4,7 +4,8 @@
  *
  * <ul>
  *     <li>{@link io.descoped.safe.SecretMemory} holds {@link io.descoped.safe.Secret}s in guarded memory;</li>
- *     <li>{@link io.descoped.safe.crypto} hashes and authenticates them;</li>
+ *     <li>{@link io.descoped.safe.crypto} hashes, authenticates, encrypts and signs with them, derives keys from
+ *     passwords into them, and fills them with random bytes;</li>
  *     <li>{@link io.descoped.safe.tls} moves them over TLS without a heap copy of the plaintext.</li>
  * </ul>
  *

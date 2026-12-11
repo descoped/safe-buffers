@@ -33,8 +33,11 @@ import java.util.stream.Collectors;
  * }</pre>
  *
  * <p>Every operation also refuses, before it starts, when a capability it needs is not available: a
- * {@link SafeBuffersException} with the same reason. The library's own floor is OpenSSL 3.0; what needs more is
- * available where the platform has it, and is never refused where it does.
+ * {@link SafeBuffersException} with the same reason. The library's own floor is OpenSSL 3.0, and it loads OpenSSL 3
+ * only, not OpenSSL 4; what needs more is available where the platform has it, and is never refused where it does.
+ *
+ * <p>The result holds for the process: a provider that other code in the process loads or unloads after the
+ * self-tests have run does not change what they found.
  */
 public enum Capability {
 

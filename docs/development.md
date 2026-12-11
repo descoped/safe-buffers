@@ -13,7 +13,7 @@ How to build and test safe-buffers, how its tests are written, and what a change
   its `Capability` is available, and elsewhere checks that it is refused clearly. So that such a test cannot pass by
   checking a refusal where the capability should be there, `SAFE_BUFFERS_EXPECT_CAPABILITIES` names the capabilities
   a platform must have, separated by commas: `CapabilityTest` fails unless they are exactly those available. Every CI
-  job and every Docker recipe sets it; unset, the test asks only for OpenSSL 3.0's.
+  job that runs the tests and every Docker recipe sets it; unset, the test asks only for OpenSSL 3.0's.
 - **[just](https://github.com/casey/just)** for the recipes, and **Docker** for the Linux tests on macOS.
 - **No Maven install.** `./mvnw` downloads the pinned Maven (`.mvn/wrapper/maven-wrapper.properties`) and checks it
   against `distributionSha256Sum`.
@@ -36,15 +36,15 @@ One Maven reactor, group `io.descoped.safe`, one version for every module:
 ```sh
 just build                       # compile with -Xlint:all -Werror, and every test
 just check                       # what CI checks: build, Javadoc with doclint, the JPMS smoke test
-just test <module> [pattern]     # one module (and what it needs), optionally some tests: just test safe-buffers 'SecretMemory*'
+just test <module> [pattern]     # one module (and what it needs), optionally some tests ('SecretMemory*')
 just repeat <module> <pattern> [n]  # a test n times in a row, one result per run (flakiness)
-just linux [modules] [tests]     # the tests on Linux in Docker (Ubuntu 26.04, OpenSSL 3.5), where memfd_secret is in use
+just linux [modules] [tests]     # the tests on Linux in Docker (Ubuntu 26.04, OpenSSL 3.5), with memfd_secret
 just linux-openssl30 [modules] [tests]  # the same on OpenSSL 3.0 (Ubuntu 24.04), the library's floor
 just linux-newest [modules] [tests]  # the same on the newest JDK
 just linux-fips [modules] [tests]  # the same with OpenSSL 3.5's FIPS provider as its only provider
 just soak [calls]                # native memory stays flat over many decryptions, half failing (not in the build)
 just coverage [module]           # JaCoCo per module in <module>/target/site/jacoco, a summary of one
-just smoke                       # the JPMS smoke test: module path and class path, with and without native access; jdeps
+just smoke                       # the JPMS smoke test: module and class path, with and without native access; jdeps
 just clean                       # remove build output
 just                             # every recipe
 ```
@@ -94,7 +94,8 @@ Test on both platforms before a pull request: macOS (Homebrew `openssl@3`) with 
 `.github/workflows/ci.yml` runs on pushes to `main`, on pull requests against it, and by hand. A change to Markdown,
 `.claude/`, `LICENSE`, `.gitignore`, `.github/renovate.json` or `.github/workflows/claude.yml` alone starts no run.
 Every runner and image names its Ubuntu release, never `ubuntu-latest` or an image's default, because the release
-decides the OpenSSL, and every job names the capabilities its OpenSSL must have (`SAFE_BUFFERS_EXPECT_CAPABILITIES`).
+decides the OpenSSL, and every job that runs the tests names the capabilities its OpenSSL must have
+(`SAFE_BUFFERS_EXPECT_CAPABILITIES`).
 
 - **Build** on Linux x86_64, and aarch64 while the repository is public, on the baseline JDK with Ubuntu 24.04's
   OpenSSL 3.0, the library's floor. It builds, tests, makes the Javadoc and runs the JPMS smoke test.

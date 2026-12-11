@@ -191,7 +191,7 @@ public final class SecretMemory implements AutoCloseable {
      *
      * <p>Use this rather than reading into {@link #allocate} with the channel yourself. Where this memory comes from
      * {@code memfd_secret} (Linux), the kernel cannot pin its pages, and a read that pins the destination fails with
-     * {@code EFAULT} ("Bad address"): a file served through FUSE or virtiofs, as Cloud Run's secret volumes are, or
+     * {@code EFAULT} ("Bad address"): a file served through FUSE or virtiofs, as some platforms' secret volumes are, or
      * one opened for direct I/O. This method reads such memory through a small buffer of guarded, locked, ordinary
      * pages, which it wipes and unmaps before it returns. Elsewhere it reads straight into the secret. It reads in
      * the calling thread; a channel that blocks, blocks it. The bounce buffer is locked like any other guarded memory,

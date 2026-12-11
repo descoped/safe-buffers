@@ -17,7 +17,8 @@ import static io.descoped.safe.internal.OpenSsl.call;
  * values such as salts anywhere ({@code RAND_bytes}). The JDK's {@code SecureRandom} returns its bytes in heap arrays,
  * so it is not used for keys.
  *
- * <p>A failure of the generator is a {@link SafeBuffersException}; it never returns weak or partial output. Thread-safe.
+ * <p>A failure of the generator is a {@link SafeBuffersException}; it never returns weak or partial output.
+ * Thread-safe.
  */
 public final class RandomBytes {
 

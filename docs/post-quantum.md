@@ -72,8 +72,8 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
   against Ed25519's 64.
 - **256-bit keys first in TLS.** `TlsSession` offers AES-256-GCM and ChaCha20-Poly1305 before AES-128-GCM. A
   server that follows the client's order takes AES-256-GCM; one that goes by its own order may still choose
-  AES-128-GCM, which every TLS 1.3 server must support. Tests check both: the client's preference, and that a server
-  that takes only AES-128-GCM is still reached.
+  AES-128-GCM, which every TLS 1.3 server must support (RFC 9846, section 9.1). Tests check both: the client's
+  preference, and that a server that takes only AES-128-GCM is still reached.
 - **The JDK's TLS too.** With `ClientKeyManager`, the key exchange is the JDK's, and with its defaults it offers
   X25519MLKEM768: a test reaches a server that takes nothing else, on the JDKs CI runs (25 and 27).
 - **Keys off the heap, whatever the algorithm.** Guarded memory and keys held in OpenSSL don't depend on the
@@ -94,10 +94,10 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
   Debian 13 and current Homebrew have 3.5.
 - **TLS with a server that supports neither hybrid,** or that prefers a classical group. It gets classical ECDHE,
   since the client still offers it to reach such servers.
-- **OpenSSL without ML-KEM.** The hybrid needs OpenSSL's ML-KEM, from its default provider. A configuration that
-  loads only providers without it leaves the classical groups.
-- **TLS authentication.** The server's and the client's certificates and handshake signatures are classical (RSA
-  or ECDSA), as the certificates are issued.
+- **OpenSSL without ML-KEM.** The hybrids need ML-KEM from a provider OpenSSL has loaded: its default provider, or
+  its FIPS provider in 3.5 or later. A configuration that loads only providers without it leaves the classical groups.
+- **TLS authentication.** The server's and the client's certificates and handshake signatures are classical (RSA,
+  ECDSA or Ed25519), as the certificates are issued.
 
 ## Against which standard
 
@@ -112,7 +112,7 @@ that Cloudflare doesn't host: the large networks have moved, most other sites in
 | SecP384r1MLKEM1024 | TLS 1.3, OpenSSL 3.5 or later; alone with `REQUIRE_ML_KEM_1024` | ML-KEM-1024 approved, category 5; a hybrid with it is allowed (SP 800-56C) | ML-KEM-1024 is the parameter set CNSA 2.0 requires, here in a hybrid with CNSA 1.0's ECDH on P-384. CNSA 2.0 does not require a hybrid, and counts one as compliant only where the NSA has identified it |
 | ChaCha20-Poly1305 | TLS | not a NIST standard (RFC 8439) | no |
 | AES-128-GCM | TLS, last | approved, category 1 | no |
-| ECDHE | TLS, besides the hybrid; OpenSSL before 3.5; TLS 1.2 | deprecated after 2030, disallowed after 2035 | no |
+| ECDHE | TLS, besides the hybrids; OpenSSL before 3.5; TLS 1.2 | deprecated after 2030, disallowed after 2035 | no |
 | PS256, RS256, ES256, EdDSA | `SigningKey`; mutual TLS with PS256 or RS256 (RSA keys) | deprecated after 2030, disallowed after 2035 | no: a post-quantum signature |
 | ES384 | `SigningKey` | deprecated after 2030, disallowed after 2035 | no: ECDSA on P-384 is CNSA 1.0's signature, which CNSA 2.0 replaces with ML-DSA-87 |
 | ML-DSA-44, ML-DSA-65, ML-DSA-87 | `SigningKey`, OpenSSL 3.5 or later | approved (FIPS 204), categories 2, 3 and 5 | ML-DSA-87 only, for all classification levels (category 5) |
@@ -173,6 +173,15 @@ made them.
   <https://www.rfc-editor.org/rfc/rfc9964>
 - NIST IR 8547, *Transition to Post-Quantum Cryptography Standards*, October 2026:
   <https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf>
+- NIST SP 800-56C Rev. 2, *Recommendation for Key-Derivation Methods in Key-Establishment Schemes*, August 2020
+  (a hybrid key exchange's shared secrets combined): <https://doi.org/10.6028/NIST.SP.800-56Cr2>
+- NIST SP 800-132, *Recommendation for Password-Based Key Derivation: Part 1: Storage Applications*, December 2010:
+  <https://doi.org/10.6028/NIST.SP.800-132>
+- NIST SP 800-108 Rev. 1, *Recommendation for Key Derivation Using Pseudorandom Functions*, August 2022, updated
+  February 2024: <https://doi.org/10.6028/NIST.SP.800-108r1-upd1>
+- RFC 9846, E. Rescorla, *The Transport Layer Security (TLS) Protocol Version 1.3*, Proposed Standard, July 2026,
+  which obsoletes RFC 8446 (section 9.1: every TLS 1.3 application must implement TLS_AES_128_GCM_SHA256 and
+  support key exchange with secp256r1): <https://www.rfc-editor.org/rfc/rfc9846>
 - EU Member States with the European Commission, *A Coordinated Implementation Roadmap for the Transition to
   Post-Quantum Cryptography*, June 2025:
   <https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography>

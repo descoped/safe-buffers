@@ -25,10 +25,11 @@ public final class TlsSettings {
             + ":TLS_AES_128_GCM_SHA256";
     private static final String TLS12_CIPHERS = "ECDHE+AESGCM+AES256:ECDHE+CHACHA20:ECDHE+AESGCM+AES128";
     /**
-     * After the hybrids, OpenSSL 3.5's default elliptic curves, tuples and key share (its {@code TLS_DEFAULT_GROUP_LIST},
-     * each entry skipped if a provider lacks it), less finite-field DHE. Every TLS 1.3 server can do without it, since
-     * RFC 8446 requires secp256r1, and in tests some TLS 1.3 handshakes over it with the JDK's server failed, up to 8 in
-     * 1,000, while none over an elliptic curve did. The syntax is OpenSSL 3.5's: an older OpenSSL refuses the list.
+     * After the hybrids, OpenSSL 3.5's default elliptic curves, tuples and key share (its
+     * {@code TLS_DEFAULT_GROUP_LIST}, each entry skipped if a provider lacks it), less finite-field DHE. Every TLS 1.3
+     * server can do without it, since RFC 9846 (section 9.1) requires secp256r1, and in tests some TLS 1.3 handshakes
+     * over it with the JDK's server failed, up to 8 in 1,000, while none over an elliptic curve did. The syntax is
+     * OpenSSL 3.5's: an older OpenSSL refuses the list.
      */
     private static final String AFTER_HYBRIDS = " / ?*X25519:?secp256r1 / ?X448:?secp384r1:?secp521r1";
     /** Where there is no hybrid: OpenSSL 3.0's default elliptic curves, in their default order. */
@@ -131,8 +132,8 @@ public final class TlsSettings {
     /**
      * Proves that a context can offer the hybrid X25519MLKEM768: OpenSSL takes the settings with it before the
      * elliptic curves ({@link Groups#HYBRID_FIRST}), whose syntax is OpenSSL 3.5's, and alone
-     * ({@link Groups#HYBRID_ONLY}), so a provider has it as a TLS group; and a round trip of its key encapsulation gives
-     * both sides the same secret.
+     * ({@link Groups#HYBRID_ONLY}), so a provider has it as a TLS group; and a round trip of its key encapsulation
+     * gives both sides the same secret.
      *
      * @throws SafeBuffersException if one of them fails
      */

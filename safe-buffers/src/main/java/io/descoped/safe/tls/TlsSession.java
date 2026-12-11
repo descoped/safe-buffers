@@ -134,7 +134,8 @@ public final class TlsSession implements AutoCloseable {
 
     /** Whether {@code host} is an IP address: IPv6 has a colon, IPv4 is digits and dots only. */
     static boolean isIpLiteral(String host) {
-        return host.indexOf(':') >= 0 || !host.isEmpty() && host.chars().allMatch(c -> c == '.' || c >= '0' && c <= '9');
+        return host.indexOf(':') >= 0
+                || !host.isEmpty() && host.chars().allMatch(c -> c == '.' || c >= '0' && c <= '9');
     }
 
     /**

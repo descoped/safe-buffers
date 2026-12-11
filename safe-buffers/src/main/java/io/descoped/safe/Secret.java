@@ -26,9 +26,9 @@ import java.util.function.Function;
  * <ul>
  *     <li>{@link #withSegment(Function)} hands over the value itself, read-only, with no copy at all: for consumers
  *     that take native memory.</li>
- *     <li>{@link #withBytes(Function)} and {@link #withChars(Function)} hand over a copy on the Java heap, the hand-over
- *     copy, which is wiped when the call returns. What the consumer does with it is outside this library's reach:
- *     a consumer that keeps its own copy, or makes a {@code String}, keeps the value on the heap.</li>
+ *     <li>{@link #withBytes(Function)} and {@link #withChars(Function)} hand over a copy on the Java heap, the
+ *     hand-over copy, which is wiped when the call returns. What the consumer does with it is outside this library's
+ *     reach: a consumer that keeps its own copy, or makes a {@code String}, keeps the value on the heap.</li>
  * </ul>
  * The callback must not keep or return the segment or array it gets, nor a {@code String} made from it.
  *

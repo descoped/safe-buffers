@@ -27,8 +27,9 @@ import static io.descoped.safe.internal.OpenSsl.call;
  * <ul>
  *     <li>TLS 1.3, and TLS 1.2 unless the context is created for {@link Version#TLS_1_3} only, with AES-GCM or
  *     ChaCha20-Poly1305 only, 256-bit keys first and AES-128-GCM last; no renegotiation, no compression. The key
- *     exchange is ECDHE (X25519 first, then P-256, X448, P-384 and P-521) and, before it, where the platform's OpenSSL
- *     has them (OpenSSL 3.5 or later), the hybrid post-quantum X25519MLKEM768 ({@link Capability#HYBRID_TLS}), then
+ *     exchange is ECDHE (X25519 first, then P-256, X448, P-384 and P-521; P-521 before P-384 where no hybrid is
+ *     available, OpenSSL 3.0's default order) and, before it, where the platform's OpenSSL has them (OpenSSL 3.5
+ *     or later), the hybrid post-quantum X25519MLKEM768 ({@link Capability#HYBRID_TLS}), then
  *     SecP384r1MLKEM1024 ({@link Capability#HYBRID_TLS_ML_KEM_1024}); no finite-field DHE. A context created with
  *     {@link KeyExchange#REQUIRE_HYBRID} offers the hybrids alone, and one created with
  *     {@link KeyExchange#REQUIRE_ML_KEM_1024} SecP384r1MLKEM1024 alone.
@@ -54,8 +55,9 @@ public final class TlsContext implements AutoCloseable {
         /** TLS 1.2 and 1.3: the most servers. TLS 1.2 has no post-quantum key exchange. */
         TLS_1_2,
         /**
-         * TLS 1.3 only: a server that speaks only TLS 1.2, which has no post-quantum key exchange, is refused. The
-         * hybrid key exchange is offered only where {@link Capability#HYBRID_TLS} is available.
+         * TLS 1.3 only: a server that speaks only TLS 1.2, which has no post-quantum key exchange, is refused. Each
+         * hybrid key exchange is offered only where its capability is available: X25519MLKEM768 where
+         * {@link Capability#HYBRID_TLS} is, SecP384r1MLKEM1024 where {@link Capability#HYBRID_TLS_ML_KEM_1024} is.
          */
         TLS_1_3
     }

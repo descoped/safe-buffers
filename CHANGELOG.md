@@ -13,8 +13,10 @@ under "Breaking" in its release, with what to do ([versions](https://github.com/
 ### Breaking
 
 - **New enum constants.** `TlsContext.KeyExchange` has `REQUIRE_ML_KEM_1024`, `Capability` has
-  `HYBRID_TLS_ML_KEM_1024` and `EC_P384`, `SigningKey.Type` has `EC_P384`, and `SignatureAlgorithm` has `ES384`. Code
-  that switches over any of them without a `default` no longer compiles: add the new cases, or a `default`.
+  `HYBRID_TLS_ML_KEM_1024` and `EC_P384`, `SigningKey.Type` has `EC_P384`, and `SignatureAlgorithm` has `ES384`. A
+  switch expression or pattern switch over any of them without a `default` no longer compiles; code compiled against
+  0.2.0 throws `MatchException` there when it meets a new constant, and an ordinary switch statement matches none of
+  its cases. Add the new cases, or a `default`.
 - **P-384 keys are read.** An EC key on P-384, in PKCS#8 or a JWK, was refused and is now an `EC_P384` key; code
   that relied on the refusal must check `key.type()`. The refusal messages for other keys name P-384 too: "An EC key
   is read on P-256 or P-384 only, not on …", "An EC JWK is read on P-256 or P-384 only", "An RSA, EC P-256, EC P-384,
@@ -23,7 +25,9 @@ under "Breaking" in its release, with what to do ([versions](https://github.com/
 - **Changed messages** (the same exception type as before): where `HYBRID_TLS_ML_KEM_1024` is available, a
   `REQUIRE_HYBRID` context's failed handshake ends "this context takes only the hybrid key exchange X25519MLKEM768 or
   SecP384r1MLKEM1024, and a server that takes neither is refused", and its check of the negotiated group says "not
-  the hybrid X25519MLKEM768 or SecP384r1MLKEM1024 this context requires". Elsewhere they are as before.
+  the hybrid X25519MLKEM768 or SecP384r1MLKEM1024 this context requires". Elsewhere they are as before. Where
+  OpenSSL 3 is not found on Linux, the message ends "OpenSSL 4 (libssl.so.4) is not supported", without "by this
+  version of safe-buffers".
 
 ### Added
 

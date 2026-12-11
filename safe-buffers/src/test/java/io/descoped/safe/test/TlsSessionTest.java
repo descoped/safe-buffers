@@ -188,7 +188,8 @@ class TlsSessionTest {
             Pair pair = new Pair(client, server);
             serverGroups(pair, "x25519");
             assertEquals(TlsSession.Handshake.WANT_READ, client.handshake());
-            // The server refuses the client hello (the JDK throws at its next wrap), then sends its alert to the client.
+            // The server refuses the client hello (the JDK throws at its next wrap), then sends its alert to the
+            // client.
             pair.toServer();
             ByteBuffer none = ByteBuffer.allocate(0);
             assertThrows(SSLException.class, () -> pair.toClient(none));
@@ -319,7 +320,8 @@ class TlsSessionTest {
     }
 
     private static void assumeMlKem1024() {
-        Assumptions.assumeTrue(Capability.HYBRID_TLS_ML_KEM_1024.isAvailable(), "the platform lacks SecP384r1MLKEM1024");
+        Assumptions.assumeTrue(Capability.HYBRID_TLS_ML_KEM_1024.isAvailable(),
+                "the platform lacks SecP384r1MLKEM1024");
     }
 
     /** Where the platform lacks the hybrid, such a context is refused when it is created, with the reason. */

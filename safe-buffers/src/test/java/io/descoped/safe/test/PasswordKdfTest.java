@@ -160,7 +160,9 @@ class PasswordKdfTest {
         return false;
     }
 
-    /** Known answers from the reference implementation: {@code printf <password> | argon2 <salt> -id -t -k -p -l -r}. */
+    /**
+     * Known answers from the reference implementation: {@code printf <password> | argon2 <salt> -id -t -k -p -l -r}.
+     */
     @ParameterizedTest
     @CsvSource({
             "password, somesaltsomesalt, 19456, 2, 1, 32, 2b5dc4054886ec957ef59c73b661c54dd6fb274590b278f657c6d96aac8fa6d1",

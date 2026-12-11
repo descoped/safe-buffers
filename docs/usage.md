@@ -26,12 +26,14 @@ An application module `requires io.descoped.safe`. The library has no runtime de
 
 ### What the platform's OpenSSL can do: `Capability`
 
-The library works with OpenSSL 3.0 and later, and the application decides what more it needs. Each
-`io.descoped.safe.crypto.Capability` is proved by a self-test, never assumed from OpenSSL's version: its operations run
-once through the library's own code on known answers from their standards (FIPS 180, RFC 4231, the GCM specification,
-C2SP's XAES-256-GCM, RFC 7914, RFC 8032, RFC 9500, and the Argon2 reference implementation's), and a TLS context is set
-up with the library's settings. An OpenSSL that is new enough but lacks an algorithm, for example because its
-configuration loads no provider with it, does not have that capability.
+The library works with OpenSSL 3.0 and every later 3.x release (OpenSSL 4 is not loaded), and the application decides
+what more it needs. Each `io.descoped.safe.crypto.Capability` is proved by a self-test, never assumed from OpenSSL's
+version: its operations run once through the library's own code on known answers from their standards (FIPS 180,
+RFC 4231, the GCM specification, C2SP's XAES-256-GCM, RFC 6070's PBKDF2 inputs with HMAC-SHA256's answer, RFC 8032,
+RFC 9500, RFC 9964, and the Argon2 reference implementation's). ECDSA signatures, whose answer is not known in
+advance, are verified with the JDK, and a TLS context is set up with the library's settings. An OpenSSL that is new
+enough but lacks an algorithm, for example because its configuration loads no provider with it, does not have that
+capability.
 
 Capability | What it covers | OpenSSL
 ---|---|---
@@ -58,6 +60,8 @@ The self-tests run once per process, at the first call that needs OpenSSL (or th
 is available, and why anything else is not. A capability whose self-test fails although the OpenSSL version should
 have it is logged as a WARNING. Every operation also checks what it needs before it starts and refuses with the same
 reason, so nothing fails halfway because the platform lacks it. `Capability.available()` lists what the platform has.
+The result holds for the process: OpenSSL reads its configuration (`OPENSSL_CONF`) when it is loaded, and a provider
+that other code in the process loads or unloads later does not change what the self-tests found.
 
 ## Guarded memory: `SecretMemory` and `Secret`
 
@@ -106,7 +110,8 @@ when the garbage collector finds it, and that is logged.
 - **Hidden from the kernel** (Linux 5.14 and later): where the kernel offers `memfd_secret` (on by default since 6.5,
   unless a seccomp filter blocks it), the pages come from it and are removed from the kernel's direct map. Otherwise
   anonymous pages are used, and that is logged once. `SecretMemory.isHiddenFromKernel()` says which. While any
-  `memfd_secret` memory exists, Linux refuses to hibernate.
+  `memfd_secret` memory exists, Linux refuses to hibernate (all three from the Linux manual page
+  [memfd_secret(2)](https://man7.org/linux/man-pages/man2/memfd_secret.2.html)).
 
 The first slab is mapped when the memory is created, so a missing permission or locked-memory limit is reported at
 once.
@@ -184,7 +189,8 @@ of the generator throws; it never returns weak or partial output.
 AES-256-GCM with a 32-byte key and a 16-byte tag, which follows the ciphertext. The nonce never comes from the caller:
 `Aes256Gcm.nonce()` makes a random one, which the caller can read (to store it with the ciphertext, or to put it in
 the associated data) and which `encrypt` accepts once. A nonce used twice with one key breaks GCM; with random nonces,
-one key should encrypt no more than 2<sup>32</sup> messages.
+one key should encrypt no more than 2<sup>32</sup> messages
+([NIST SP 800-38D, section 8.3](https://doi.org/10.6028/NIST.SP.800-38D)).
 
 ```java
 Aes256Gcm.Nonce nonce = Aes256Gcm.nonce();
@@ -261,13 +267,17 @@ try (Secret key = Pbkdf2.derive(memory, password, MemorySegment.ofArray(salt), P
 ```
 
 - **Argon2id** (RFC 9106) is memory-hard and the better choice where it is free. `Parameters(memoryKiB, passes,
-  lanes)`; at least 19,456 KiB and 2 passes (OWASP's minimum), a 16-byte salt and a 16-byte key.
+  lanes)`; at least 19,456 KiB and 2 passes (the minimum in OWASP's
+  [Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)),
+  a 16-byte salt and a 16-byte key.
   `Parameters.RECOMMENDED` is RFC 9106's second recommendation: 64 MiB, 3 passes, 4 lanes. It needs
   **`Capability.ARGON2ID`** (OpenSSL 3.2 or later); where that is not available it throws a `SafeBuffersException` that
   says why, and everything else works. OpenSSL
   works in `memoryKiB` of native memory of its own, wiped and freed once the key is derived; that memory is not
   locked against swapping while the derivation runs.
-- **PBKDF2-HMAC-SHA256**: at least 600,000 iterations (OWASP's recommendation), a 16-byte salt and a 16-byte key.
+- **PBKDF2-HMAC-SHA256**: at least 600,000 iterations (the recommendation in OWASP's
+  [Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)),
+  a 16-byte salt and a 16-byte key.
 
 ### Signatures: `SigningKey`
 
@@ -357,7 +367,8 @@ The callbacks are a `Function` and a `Consumer`, so the loops around the session
 - TLS 1.3 and 1.2, or TLS 1.3 only with `TlsContext.create(caFile, TlsContext.Version.TLS_1_3)`, which refuses a
   server that speaks only TLS 1.2. AES-GCM or ChaCha20-Poly1305 only, 256-bit keys first and AES-128-GCM last; no
   renegotiation, no compression.
-- The key exchange is ECDHE: X25519 first, then P-256, X448, P-384 and P-521. TLS 1.3 also offers, before them,
+- The key exchange is ECDHE: X25519 first, then P-256, X448, P-384 and P-521 where a hybrid is available, and
+  P-521 before P-384 where none is (OpenSSL 3.0's default order). TLS 1.3 also offers, before them,
   the hybrid post-quantum X25519MLKEM768 where `Capability.HYBRID_TLS` is available, then SecP384r1MLKEM1024 where
   `Capability.HYBRID_TLS_ML_KEM_1024` is (both OpenSSL 3.5 or later; [Post-quantum security](post-quantum.md)); the
   curves after them follow OpenSSL 3.5's default order and key shares. An application that must have one requires
@@ -369,8 +380,9 @@ The callbacks are a `Function` and a `Consumer`, so the loops around the session
   the group negotiated. `TlsContext.KeyExchange.REQUIRE_ML_KEM_1024` does the same with SecP384r1MLKEM1024 alone,
   and needs `HYBRID_TLS_ML_KEM_1024`. With `Version.TLS_1_2`, which has no hybrid, either is an
   `IllegalArgumentException`.
-  Finite-field DHE is not offered: every TLS 1.3 server must support P-256, and in this library's tests some TLS 1.3
-  handshakes over it with the JDK's server failed (up to 8 in 1,000), while none over an elliptic curve did.
+  Finite-field DHE is not offered: every TLS 1.3 server must support P-256
+  ([RFC 9846, section 9.1](https://www.rfc-editor.org/rfc/rfc9846#section-9.1)), and in this library's tests some
+  TLS 1.3 handshakes over it with the JDK's server failed (up to 8 in 1,000), while none over an elliptic curve did.
 - **The same on every platform.** The library sets the versions, the ciphers and the groups, and an OpenSSL
   security level of at least 2 (112 bits: RSA keys of 2048 bits or more, no SHA-1 signatures). The system's OpenSSL
   configuration (`openssl.cnf`, a distribution's crypto policy) does not change the ciphers or the groups, and can

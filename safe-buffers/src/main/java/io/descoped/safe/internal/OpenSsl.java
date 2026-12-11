@@ -363,7 +363,7 @@ public final class OpenSsl {
                     .or(SymbolLookup.libraryLookup("libcrypto.so.3", global));
         } catch (IllegalArgumentException _) {
             throw missing(tried, "install OpenSSL 3 (on Debian and Ubuntu, the libssl3 package); OpenSSL 4"
-                    + " (libssl.so.4) is not supported by this version of safe-buffers");
+                    + " (libssl.so.4) is not supported");
         }
     }
 

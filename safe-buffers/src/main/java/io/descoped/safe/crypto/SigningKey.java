@@ -129,7 +129,9 @@ public final class SigningKey implements AutoCloseable {
     /** The size of a coordinate, and of ECDSA's r and s, on P-256 and on P-384, in bytes. */
     private static final int P256_FIELD = 32;
     private static final int P384_FIELD = 48;
-    /** An OID of NIST's signature arc (2.16.840.1.101.3.4.3), before its last byte: 17 to 19 are ML-DSA's (RFC 9881). */
+    /**
+     * An OID of NIST's signature arc (2.16.840.1.101.3.4.3), before its last byte: 17 to 19 are ML-DSA's (RFC 9881).
+     */
     private static final byte[] ML_DSA_OID = {0x06, 0x09, 0x60, (byte) 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03};
 
     private final Type type;
@@ -177,9 +179,9 @@ public final class SigningKey implements AutoCloseable {
      * Reads an unencrypted PKCS#8 private key, DER or PEM ({@code -----BEGIN PRIVATE KEY-----}; text around the block,
      * such as {@code openssl pkcs12}'s bag attributes, and blocks of other kinds, such as certificates, are skipped; a
      * PEM with more than one private key is refused).
-     * Encrypted PKCS#8, RSA-PSS keys and the legacy {@code RSA PRIVATE KEY} and {@code EC PRIVATE KEY} forms are refused,
-     * the legacy ones with the {@code openssl} command that converts them once. An ML-DSA key may be in any of RFC
-     * 9881's three forms: the seed, the expanded key, or both, which must agree.
+     * Encrypted PKCS#8, RSA-PSS keys and the legacy {@code RSA PRIVATE KEY} and {@code EC PRIVATE KEY} forms are
+     * refused, the legacy ones with the {@code openssl} command that converts them once. An ML-DSA key may be in any
+     * of RFC 9881's three forms: the seed, the expanded key, or both, which must agree.
      *
      * @param pkcs8 the key; it stays the caller's, to close
      * @return the key, to close when it is no longer needed
