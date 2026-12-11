@@ -44,7 +44,7 @@ test module tests="": _jdk
     ./mvnw -B verify -pl {{module}} -am -Djacoco.skip=true \
         {{ if tests == "" { "" } else { "-Dsurefire.failIfNoSpecifiedTests=false -Dtest='" + tests + "'" } }}
 
-# Run a test pattern N times; one result per run, tests:failures+errors (flakiness). Usage: just repeat <module> <pattern> [n]
+# Run a test pattern N times, one result per run (flakiness). Usage: just repeat <module> <pattern> [n]
 repeat module tests times="10": _jdk
     mkdir -p {{logs}}
     ./mvnw -B -q install -pl {{module}} -am -DskipTests > {{logs}}/install.log 2>&1 || { cat {{logs}}/install.log; exit 1; }
@@ -55,7 +55,7 @@ repeat module tests times="10": _jdk
             | tr '\n' ' ' || printf 'build-failed '; \
     done; echo
 
-# Native memory over many decryptions, half failing: the resident size must stay flat (SoakTest). Usage: just soak [calls]
+# Native memory over many decryptions, half failing, must stay flat (SoakTest). Usage: just soak [calls]
 soak calls="1000000": _jdk
     ./mvnw -B verify -pl safe-buffers -Djacoco.skip=true -DexcludedGroups= -Dgroups=soak -Dsoak.calls={{calls}} \
         -Dsurefire.failIfNoSpecifiedTests=false -Dtest=SoakTest
@@ -73,14 +73,14 @@ coverage module="": _jdk
 smoke: _jdk
     src/it/consumer/run.sh
 
-# Tests on Linux in Docker (Ubuntu 26.04, OpenSSL 3.5), where memfd_secret is in use, with the pinned Maven. Usage: just linux [modules] [tests]
+# Tests on Linux in Docker (Ubuntu 26.04, OpenSSL 3.5), with memfd_secret. Usage: just linux [modules] [tests]
 linux modules="safe-buffers,safe-buffers-test-support" tests="": (_docker `cat .java-version` "resolute" openssl35 modules tests)
 
-# The same on OpenSSL 3.0 (Ubuntu 24.04), the library's floor, as CI's Build jobs. Usage: just linux-openssl30 [modules] [tests]
+# The same on OpenSSL 3.0 (Ubuntu 24.04), the floor, as CI's Build jobs. Usage: just linux-openssl30 [modules] [tests]
 linux-openssl30 modules="safe-buffers,safe-buffers-test-support" tests="": (_docker `cat .java-version` "noble" openssl30 modules tests)
 
 # The provider is built once into a Docker volume, by src/it/fips/provider.sh.
-# The same on OpenSSL 3.5 with its FIPS provider as the only one, as CI's FIPS job. Usage: just linux-fips [modules] [tests]
+# OpenSSL 3.5 with only its FIPS provider, as CI's FIPS job. Usage: just linux-fips [modules] [tests]
 linux-fips modules="safe-buffers,safe-buffers-test-support" tests="":
     docker run --rm -v "$PWD":/src:ro -v safe-buffers-m2:/root/.m2 -v safe-buffers-fips:/opt/fips \
         -e SAFE_BUFFERS_EXPECT_CAPABILITIES={{fips}} -e SAFE_BUFFERS_FIPS=true \
@@ -121,7 +121,7 @@ _jdk:
 # ---------------------------------------------------------------- Release (only on the owner's word)
 
 # MAVEN_SKIP_RC: no ~/.mavenrc, so prepare loads no credentials.
-# Step 1: build and test, commit the release, tag v<version>, commit <next>, push. Usage: just release-prepare 0.1.0 0.1.1-SNAPSHOT
+# Step 1: build, test, commit and tag v<version>, commit <next>, push. Usage: just release-prepare 0.1.0 0.1.1-SNAPSHOT
 release-prepare version next: _jdk
     MAVEN_SKIP_RC=1 ./mvnw -B release:prepare -DreleaseVersion={{version}} -DdevelopmentVersion={{next}}
     MAVEN_SKIP_RC=1 ./mvnw -B -q release:clean
@@ -131,7 +131,7 @@ release-rollback: _jdk
     MAVEN_SKIP_RC=1 ./mvnw -B release:rollback
     MAVEN_SKIP_RC=1 ./mvnw -B -q release:clean
 
-# Step 2: the Release workflow signs the tag's build and uploads it to the Central Portal, which publishes it; follows the run
+# Step 2: the Release workflow signs the tag's build, uploads it to the Central Portal, which publishes it; follows it
 release-central version:
     just _release-run {{version}} central
 
@@ -183,7 +183,7 @@ wait pr:
 review pr:
     gh pr view {{pr}} --json comments -q '.comments[] | select(.author.login=="claude") | .body'
 
-# SonarCloud on a pull request: the quality gate and the open issues (the token from ~/.sonar-token, never on a command line)
+# SonarCloud on a pull request: the quality gate and open issues (token from ~/.sonar-token, never on a command line)
 sonar pr:
     mkdir -p {{logs}}
     code=$(printf 'user = "%s:"\n' "$(< ~/.sonar-token)" | curl -s -K - -o {{logs}}/gate.json -w '%{http_code}' \
