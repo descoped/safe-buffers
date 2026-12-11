@@ -134,8 +134,9 @@ public final class XAes256Gcm {
     /**
      * Decrypts and verifies {@code ciphertext} into {@code out} on the Java heap or in native memory, for data that is
      * <em>not secret</em>, such as a large document whose confidentiality the encryption protects at rest, but which
-     * the caller keeps in a {@code byte[]} anyway. For a secret, use {@link #decrypt(MemorySegment, MemorySegment, List,
-     * MemorySegment, MemorySegment)}, which writes only to native memory.
+     * the caller keeps in a {@code byte[]} anyway. For a secret, use
+     * {@link #decrypt(MemorySegment, MemorySegment, List, MemorySegment, MemorySegment)}, which writes only to native
+     * memory.
      *
      * <p>It takes two passes over the ciphertext, which is read in place and never copied. The first only checks the
      * tag: the plaintext it makes goes through a small native buffer, wiped after. Only if the tag verifies does the

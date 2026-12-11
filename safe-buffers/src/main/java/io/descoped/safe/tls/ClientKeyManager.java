@@ -31,7 +31,7 @@ import java.util.Set;
  * }</pre>
  *
  * <p>The chain is offered only to a server whose certificate request names an issuer of one of its certificates, or
- * names none, and only for an RSA key type: the key is RSA (other kinds may follow). It takes the key over: closing
+ * names none, and only for an RSA key type: the key is RSA. It takes the key over: closing
  * the key manager, or destroying the private key JSSE is given, closes the key. A key manager is for client
  * connections only; it chooses no server alias.
  *

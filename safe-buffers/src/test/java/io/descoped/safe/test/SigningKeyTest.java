@@ -276,7 +276,9 @@ class SigningKeyTest {
         assertTrue(refusal(notBase64).contains("Base64"));
     }
 
-    /** What {@code openssl pkcs12 -nodes} writes: a certificate block, then the key; and a line with trailing blanks. */
+    /**
+     * What {@code openssl pkcs12 -nodes} writes: a certificate block, then the key; and a line with trailing blanks.
+     */
     @Test
     void pemSkipsOtherBlocksAndBlanks() throws GeneralSecurityException {
         String body = Base64.getMimeEncoder(64, new byte[]{'\n'}).encodeToString(ec.getPrivate().getEncoded())

@@ -79,8 +79,8 @@ linux modules="safe-buffers,safe-buffers-test-support" tests="": (_docker `cat .
 # The same on OpenSSL 3.0 (Ubuntu 24.04), the library's floor, as CI's Build jobs. Usage: just linux-openssl30 [modules] [tests]
 linux-openssl30 modules="safe-buffers,safe-buffers-test-support" tests="": (_docker `cat .java-version` "noble" openssl30 modules tests)
 
-# The same on OpenSSL 3.5 with its FIPS provider as the only one, as CI's FIPS job; the provider is built once into a
-# Docker volume (src/it/fips/provider.sh). Usage: just linux-fips [modules] [tests]
+# The provider is built once into a Docker volume, by src/it/fips/provider.sh.
+# The same on OpenSSL 3.5 with its FIPS provider as the only one, as CI's FIPS job. Usage: just linux-fips [modules] [tests]
 linux-fips modules="safe-buffers,safe-buffers-test-support" tests="":
     docker run --rm -v "$PWD":/src:ro -v safe-buffers-m2:/root/.m2 -v safe-buffers-fips:/opt/fips \
         -e SAFE_BUFFERS_EXPECT_CAPABILITIES={{fips}} -e SAFE_BUFFERS_FIPS=true \

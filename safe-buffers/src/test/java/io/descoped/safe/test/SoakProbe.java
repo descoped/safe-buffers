@@ -17,11 +17,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Run in a child JVM by {@link SoakTest}: {@code calls} decryptions, half with a tag that verifies and half with one that
- * does not, heap and native, through {@code XAes256Gcm.decryptNotSecret} and both {@code XAes256Gcm.decrypt}s (into
- * native memory, and into a new secret). It prints
- * {@code RSS <calls> <KiB>} ten times along the way, and {@code FAILED <n>} at the end. The heap is fixed by the
- * parent, so the resident size grows only if native memory (the library's or OpenSSL's) does.
+ * Run in a child JVM by {@link SoakTest}: {@code calls} decryptions, half with a tag that verifies and half with one
+ * that does not, heap and native, through {@code XAes256Gcm.decryptNotSecret} and both {@code XAes256Gcm.decrypt}s
+ * (into native memory, and into a new secret). It prints {@code RSS <calls> <KiB>} ten times along the way, and
+ * {@code FAILED <n>} at the end. The heap is fixed by the parent, so the resident size grows only if native memory
+ * (the library's or OpenSSL's) does.
  */
 public final class SoakProbe {
 

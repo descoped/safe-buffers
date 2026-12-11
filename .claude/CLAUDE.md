@@ -19,7 +19,7 @@ outside this repository, as are plans and work notes: the repository holds only 
 | Module | JPMS module | Role |
 |---|---|---|
 | `safe-buffers-project` (root) | n/a | parent and aggregator, published as the parent POM |
-| `safe-buffers` | `io.descoped.safe` | `Secret`, `SecretMemory`, `Utf8`, `SecretBase64` and `SafeBuffersException` (`io.descoped.safe`); SHA-256, HMAC-SHA256, AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id, random bytes, `SigningKey` (PS256, RS256, ES256, EdDSA, and post-quantum ML-DSA-44, -65 and -87) and `Capability`, what the platform's OpenSSL can do, proved by self-tests (`io.descoped.safe.crypto`); TLS through OpenSSL, which can require the hybrid post-quantum key exchange, and `ClientKeyManager` and `SigningKeyProvider` for mutual TLS in the JDK's TLS with a key in OpenSSL (`io.descoped.safe.tls`); the slabs, libc, the OpenSSL binding and UTF-8 in `io.descoped.safe.internal`, exported to no module |
+| `safe-buffers` | `io.descoped.safe` | `Secret`, `SecretMemory`, `Utf8`, `SecretBase64` and `SafeBuffersException` (`io.descoped.safe`); SHA-256, HMAC-SHA256, AES-256-GCM, XAES-256-GCM, PBKDF2, Argon2id, random bytes, `SigningKey` (PS256, RS256, ES256, ES384, EdDSA, and post-quantum ML-DSA-44, -65 and -87) and `Capability`, what the platform's OpenSSL can do, proved by self-tests (`io.descoped.safe.crypto`); TLS through OpenSSL, which can require the hybrid post-quantum key exchange, and `ClientKeyManager` and `SigningKeyProvider` for mutual TLS in the JDK's TLS with a key in OpenSSL (`io.descoped.safe.tls`); the slabs, libc, the OpenSSL binding and UTF-8 in `io.descoped.safe.internal`, exported to no module |
 | `safe-buffers-test-support` | `io.descoped.safe.test.support` | the canary heap-dump harness (`HeapCanary`, `HeapDump`, `CanaryScan`), published for users' test scope |
 | `safe-buffers-coverage` | n/a | one JaCoCo report over every module, for SonarCloud; never published |
 
@@ -99,7 +99,9 @@ just repeat <module> <pattern> [n]  # a test n times in a row, one result per ru
 just soak [calls]                # native memory stays flat over many decryptions, half failing (not in the build)
 just coverage [module]           # JaCoCo per module in <module>/target/site/jacoco, a summary of one
 just smoke                       # JPMS smoke test: module path and class path, with and without native access; jdeps
+just clean                       # remove build output
 just linux [modules] [tests]     # the tests on Linux in Docker, where memfd_secret is in use
+just linux-openssl30 [modules] [tests]  # the same on OpenSSL 3.0 (Ubuntu 24.04), the library's floor
 just linux-newest [modules] [tests]  # the same on the newest JDK, the JDK of job newest-jdk
 just linux-fips [modules] [tests]  # the same with OpenSSL 3.5's FIPS provider as its only provider, as job fips
 just checks|wait|review|sonar <pr>  # a pull request's checks, waiting for them, the Claude review, SonarCloud

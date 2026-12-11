@@ -302,8 +302,8 @@ class SecretMemoryTest {
     /**
      * Allocates and frees secrets of mixed sizes in a seeded random order, so that the slabs' free lists fragment, and
      * checks after every step that no secret shares memory with another: each holds a byte of its own, and still
-     * does, with guarded and with plain slabs. Once caught {@code Slab.allocate} reading a free range's length from a TreeMap entry after removing it,
-     * when the entry already described another range.
+     * does, with guarded and with plain slabs. Once caught {@code Slab.allocate} reading a free range's length from a
+     * TreeMap entry after removing it, when the entry already described another range.
      */
     @ParameterizedTest
     @ValueSource(strings = {"on", "off"})

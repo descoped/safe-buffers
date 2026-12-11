@@ -13,9 +13,10 @@ import java.util.Objects;
  * in native memory into native memory. The JDK's {@code PBEKeySpec} holds the password in a {@code char[]} and the
  * key in a heap array, so it is not used.
  *
- * <p>Only modern parameters are accepted: at least {@value #MIN_ITERATIONS} iterations (OWASP's recommendation for
- * PBKDF2-HMAC-SHA256), a salt of at least {@value #MIN_SALT_LENGTH} bytes (NIST SP 800-132), and a key of at least
- * {@value #MIN_KEY_LENGTH} bytes. Use a random salt for each password ({@link RandomBytes#fill}); it is not secret.
+ * <p>Only modern parameters are accepted: at least {@value #MIN_ITERATIONS} iterations (the recommendation for
+ * PBKDF2-HMAC-SHA256 in OWASP's Password Storage Cheat Sheet), a salt of at least {@value #MIN_SALT_LENGTH} bytes
+ * (NIST SP 800-132), and a key of at least {@value #MIN_KEY_LENGTH} bytes. Use a random salt for each password
+ * ({@link RandomBytes#fill}); it is not secret.
  * Where the choice is free, {@link Argon2id} resists hardware attacks better. Thread-safe.
  */
 public final class Pbkdf2 {

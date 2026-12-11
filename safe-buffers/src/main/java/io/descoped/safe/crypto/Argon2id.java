@@ -18,10 +18,10 @@ import java.util.Objects;
  * runs. OpenSSL's copy of the password is wiped right after its first use.
  *
  * <p>Only modern parameters are accepted: a salt of at least {@value #MIN_SALT_LENGTH} bytes, a key of at least
- * {@value #MIN_KEY_LENGTH} bytes, and at least OWASP's minimum cost ({@value Parameters#MIN_MEMORY_KIB} KiB,
- * {@value Parameters#MIN_PASSES} passes). {@link Parameters#RECOMMENDED} is RFC 9106's second recommendation. Use a
- * random salt for each password ({@link RandomBytes#fill}); it is not secret. One derivation runs in the calling
- * thread whatever the number of lanes. Thread-safe.
+ * {@value #MIN_KEY_LENGTH} bytes, and at least the minimum cost in OWASP's Password Storage Cheat Sheet
+ * ({@value Parameters#MIN_MEMORY_KIB} KiB, {@value Parameters#MIN_PASSES} passes). {@link Parameters#RECOMMENDED}
+ * is RFC 9106's second recommendation. Use a random salt for each password ({@link RandomBytes#fill}); it is not
+ * secret. One derivation runs in the calling thread whatever the number of lanes. Thread-safe.
  */
 public final class Argon2id {
 
