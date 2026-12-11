@@ -22,15 +22,17 @@ try (SecretMemory memory = SecretMemory.create(Map.of());
 }                                                          // wiped, unlocked, unmapped
 ```
 
-- [Using safe-buffers](docs/usage.md): guarded memory, its configuration, the cryptography, TLS, errors, and testing
-  your own code with the canary harness.
-- [Security model](docs/security.md): what it protects against, where that ends, and what the tests prove.
+- [Using safe-buffers](docs/usage.md): native access, what the platform's OpenSSL can do (`Capability`), guarded
+  memory and its configuration, the cryptography, TLS, errors, and testing your own code with the canary harness.
+- [Security model](docs/security.md): what it protects against, where that ends, what the platform must provide, and
+  what the tests prove.
 - [Post-quantum security](docs/post-quantum.md): why it matters now, what is quantum-resistant, what is not, and
   against which standard.
-- [Versions, and using it in an application](docs/compatibility.md): what a version promises (semantic versioning),
-  one version per application, configuration, and the locked-memory limit.
-- [Developing safe-buffers](docs/development.md): building and testing, how the tests are written, CI, and pull
-  requests.
+- [Versions, and using it in an application](docs/compatibility.md): what it guarantees, what a version promises
+  (semantic versioning), one version per application, configuration, the locked-memory limit, and OpenSSL, with its
+  FIPS provider.
+- [Developing safe-buffers](docs/development.md): building and testing, how the tests are written, CI, pull requests,
+  dependency updates and releases.
 
 ## Post-quantum
 
@@ -56,10 +58,10 @@ and it makes no FIPS claim. [Post-quantum security](docs/post-quantum.md) has th
 
 - Java 25 or later.
 - Linux or macOS, on x86_64 or aarch64.
-- OpenSSL 3 (`libcrypto`, `libssl`) for the cryptography and TLS: the system's on Linux, Homebrew's `openssl@3` on
-  macOS. Argon2id needs OpenSSL 3.2 or later, and ML-DSA signatures and TLS's hybrid post-quantum key exchange need
-  3.5 or later. What the platform's OpenSSL can do is proved by self-tests, and an application requires what it needs
-  at startup (`Capability.require`).
+- OpenSSL 3, 3.0 or a later 3.x (`libcrypto`, `libssl`), for the cryptography and TLS: the system's on Linux,
+  Homebrew's `openssl@3` on macOS. OpenSSL 4 is not loaded. Argon2id needs OpenSSL 3.2 or later, and ML-DSA
+  signatures and TLS's hybrid post-quantum key exchange need 3.5 or later. What the platform's OpenSSL can do is
+  proved by self-tests, and an application requires what it needs at startup (`Capability.require`).
 - Native access for the module: `--enable-native-access=io.descoped.safe` (on the class path,
   `--enable-native-access=ALL-UNNAMED`).
 
