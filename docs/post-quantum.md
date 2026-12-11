@@ -25,7 +25,7 @@ for today all the same:
     hybrid solutions, and symmetric methods where they can replace public-key cryptography.
   - **The UK's NCSC** sets 2028 for discovery and a plan, 2031 for the highest-priority migrations, and 2035 for
     completing migration.
-  - **The NSA's CNSA 2.0**, by CNSSP 15 as the NSA's FAQ states it, is required in all new acquisitions for US
+  - **The NSA's CNSA 2.0**: under CNSSP 15, as the NSA's FAQ states, it is required in all new acquisitions for US
     national security systems by 1 January 2027. Equipment that cannot support it is to be phased out by
     31 December 2030, and it is mandated by 31 December 2031.
 
@@ -146,7 +146,8 @@ provider is in [Compatibility](compatibility.md#with-openssls-fips-provider).
 - **Know which signatures must last.** Short-lived ones (a TLS handshake, a token that expires in minutes) are fine
   classical until the deadlines. Long-lived ones need a post-quantum signature: an ML-DSA `SigningKey`, with
   `Capability.require(Capability.ML_DSA)` at startup, and a verifier that takes ML-DSA. Where CNSA 2.0 applies,
-  that is ML-DSA-87.
+  that is ML-DSA-87, its parameter set; using it does not make a system compliant (see
+  [Against which standard](#against-which-standard)).
 
 ## Sources
 
@@ -177,9 +178,7 @@ made them.
   <https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography>
 - NCSC, *Timelines for migration to post-quantum cryptography*: <https://www.ncsc.gov.uk/guidance/pqc-migration-timelines>
 - NSA, *Announcing the Commercial National Security Algorithm Suite 2.0*, Cybersecurity Advisory PP-22-1338,
-  version 1.0, September 2022 (Table III: CRYSTALS-Kyber and CRYSTALS-Dilithium, Level V parameters for all
-  classification levels; footnote 1, at the transition timeline: hybrids "may be allowed or required due to protocol
-  standards"; Table V, CNSA 1.0: ECDH and ECDSA on P-384):
+  version 1.0, September 2022 (Table V, CNSA 1.0: ECDH and ECDSA on P-384):
   <https://media.defense.gov/2025/May/30/2003728741/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS.PDF>
 - NSA, *Commercial National Security Algorithm Suite 2.0 and Quantum Computing Frequently Asked Questions*,
   Cybersecurity Information Sheet U/OO/6072712-26, PP-26-3194, version 2.2, October 2026 (the CNSA 2.0 table:
